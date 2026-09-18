@@ -8,8 +8,15 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
+
+from exciview.analysis.spectrum import (
+    gaussian_absorption_spectrum,
+    lorentzian_absorption_spectrum,
+)
 from exciview.main import main
 from exciview.run import RunMetadata
+from exciview.spectrum_cli import main as spectrum_main, write_spectrum_csv
 from exciview.validate import main as validation_main, validate_run
 
 
@@ -144,6 +151,66 @@ class RunMetadataTests(unittest.TestCase):
             manifest = write_manifest(directory)
             with self.assertRaisesRegex(ValueError, "normalization"):
                 validate_run(directory, manifest)
+
+    def test_writes_gaussian_and_lorentzian_spectrum_csv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(directory)
+            energies = np.array([2.0, 3.0])
+            dipoles = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+            cases = (
+                ("gaussian", "x", gaussian_absorption_spectrum, 0),
+                ("lorentzian", "y", lorentzian_absorption_spectrum, 1),
+            )
+            for broadening, axis, function, axis_index in cases:
+                with self.subTest(broadening=broadening, axis=axis):
+                    output = Path(directory) / f"{broadening}.csv"
+                    result = write_spectrum_csv(
+                        directory, output, broadening, 0.2, 1.0, 3.0,
+                        step_eV=1.0, axis=axis,
+                    )
+                    text = output.read_text()
+                    rows = text.split("energy_eV,epsilon2\n", 1)[1]
+                    data = np.loadtxt(io.StringIO(rows), delimiter=",")
+                    np.testing.assert_allclose(data[:, 0], [1.0, 2.0, 3.0])
+                    expected = function(
+                        energies, dipoles, [1.0, 2.0, 3.0], 0.2,
+                        n_kpoints=2, cell_volume_bohr3=10.0, axis=axis_index,
+                    )
+                    np.testing.assert_allclose(data[:, 1], expected, rtol=1e-13)
+                    self.assertEqual(result["point_count"], 3)
+                    self.assertIn(f"# broadening={broadening}", text)
+                    self.assertIn(f"# axis={axis}", text)
+                    self.assertIn("# transition_dipole_sha256=", text)
+                    with self.assertRaisesRegex(ValueError, "already exists"):
+                        write_spectrum_csv(
+                            directory, output, broadening, 0.2, 1.0, 3.0,
+                            step_eV=1.0, axis=axis,
+                        )
+
+    def test_spectrum_cli_exports_average_axis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(directory)
+            output_file = Path(directory) / "spectrum.csv"
+            output = io.StringIO()
+            arguments = [
+                directory, str(output_file), "--broadening", "gaussian",
+                "--width", "0.2", "--energy-min", "1", "--energy-max", "3",
+                "--step", "1", "--axis", "average",
+            ]
+            with redirect_stdout(output):
+                self.assertEqual(spectrum_main(arguments), 0)
+            self.assertIn("Wrote 3 points", output.getvalue())
+            self.assertIn("# axis=average", output_file.read_text())
+            with self.assertRaisesRegex(ValueError, "energy-max"):
+                write_spectrum_csv(
+                    directory, Path(directory) / "invalid.csv", "gaussian",
+                    0.2, 3.0, 3.0, axis="average",
+                )
+            with self.assertRaisesRegex(ValueError, "axis"):
+                write_spectrum_csv(
+                    directory, Path(directory) / "invalid.csv", "gaussian",
+                    0.2, 1.0, 3.0, axis="diagonal",
+                )
 
     def test_cli_uses_detected_dimensions(self):
         with tempfile.TemporaryDirectory() as directory:

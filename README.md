@@ -33,6 +33,18 @@ epsilon2_x = lorentzian_absorption_spectrum(
 )
 ```
 
+## Spectrum CSV export
+
+Generate a reproducible spectrum directly from a validated run directory:
+
+```sh
+exciview-spectrum RUN_DIRECTORY spectrum.csv \
+  --broadening lorentzian --width 0.20 \
+  --energy-min 0 --energy-max 10 --step 0.01 --axis x
+```
+
+`--broadening`, `--width`, the energy limits, and `--axis` are explicit scientific inputs. The axis may be `x`, `y`, `z`, or `average`. The CSV header records these choices together with the detected k-point count, cell volume, FHI-aims version/commit, and transition-dipole SHA-256. Existing files are protected unless `--force` is supplied.
+
 ## Golden validation
 
 The repository stores only a small manifest; the real Si validation artifact remains on Euler. Validate an exact artifact copy with:
