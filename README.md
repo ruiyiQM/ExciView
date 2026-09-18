@@ -33,6 +33,16 @@ epsilon2_x = lorentzian_absorption_spectrum(
 )
 ```
 
+## Golden validation
+
+The repository stores only a small manifest; the real Si validation artifact remains on Euler. Validate an exact artifact copy with:
+
+```sh
+exciview-validate RUN_DIRECTORY validation/si-777-1v1c.json
+```
+
+This checks run metadata, file sizes and SHA-256 hashes, every ELSI CSC column, and all eigenvector norms.
+
 ## 📋 Workflow
 
 The tool operates via an interactive menu with four main analysis pipelines:

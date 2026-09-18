@@ -1,4 +1,6 @@
+import hashlib
 import io
+import json
 import struct
 import tempfile
 import unittest
@@ -8,6 +10,7 @@ from unittest.mock import patch
 
 from exciview.main import main
 from exciview.run import RunMetadata
+from exciview.validate import main as validation_main, validate_run
 
 
 CONTROL = """
@@ -49,6 +52,7 @@ DIPOLES = """Eigenvalue(eV) Real(S_x) Imag(S_x) Abs(S_x) Real(S_y) Imag(S_y) Abs
 def write_run(directory, aims_output=AIMS_OUTPUT):
     directory = Path(directory)
     (directory / "control.in").write_text(CONTROL)
+    (directory / "geometry.in").write_text("atom 0 0 0 Si\n")
     (directory / "aims.out").write_text(aims_output)
     (directory / "BSE_transition_dipole.dat").write_text(DIPOLES)
     header = [170915, -910910, 1, 2, 2, 2] + [0] * 10
@@ -58,6 +62,34 @@ def write_run(directory, aims_output=AIMS_OUTPUT):
         + struct.pack("<2i", 1, 2)
         + struct.pack("<4d", 1.0, 0.0, 1.0, 0.0)
     )
+
+
+def write_manifest(directory):
+    directory = Path(directory)
+    names = (
+        "control.in", "geometry.in", "aims.out",
+        "bse_eigenvector.csc", "BSE_transition_dipole.dat",
+    )
+    files = {}
+    for name in names:
+        data = (directory / name).read_bytes()
+        files[name] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    manifest = {
+        "schema_version": 1,
+        "name": "synthetic run",
+        "metadata": {
+            "aims_version": "260824", "k_grid": [2, 1, 1],
+            "n_electrons": 4.0, "n_spin": 1,
+            "valence_bands": [2], "conduction_bands": [3],
+            "bse_channel": "singlet", "tda": True,
+            "cell_volume_bohr3": 10.0, "dimension": 2,
+        },
+        "files": files,
+        "eigenvector_norms": {"count": 2, "tolerance": 1e-12},
+    }
+    path = directory / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    return path
 
 
 class RunMetadataTests(unittest.TestCase):
@@ -84,6 +116,34 @@ class RunMetadataTests(unittest.TestCase):
             write_run(directory, AIMS_OUTPUT.replace("0.500000", "0.250000"))
             with self.assertRaisesRegex(ValueError, "k-point order"):
                 RunMetadata.from_directory(directory)
+
+    def test_validates_golden_manifest_and_all_state_norms(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(directory)
+            manifest = write_manifest(directory)
+            result = validate_run(directory, manifest)
+            self.assertEqual(result["dimension"], 2)
+            self.assertEqual(result["max_norm_error"], 0.0)
+
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(validation_main([directory, str(manifest)]), 0)
+            self.assertIn("PASS: synthetic run", output.getvalue())
+
+            (Path(directory) / "geometry.in").write_text("atom 0 0 0 C \n")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                validate_run(directory, manifest)
+
+    def test_golden_validation_checks_every_state_norm(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(directory)
+            path = Path(directory) / "bse_eigenvector.csc"
+            data = bytearray(path.read_bytes())
+            data[-16:] = struct.pack("<2d", 0.5, 0.0)
+            path.write_bytes(data)
+            manifest = write_manifest(directory)
+            with self.assertRaisesRegex(ValueError, "normalization"):
+                validate_run(directory, manifest)
 
     def test_cli_uses_detected_dimensions(self):
         with tempfile.TemporaryDirectory() as directory:

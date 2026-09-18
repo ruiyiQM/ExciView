@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from exciview.data import Exciton
-from exciview.io.elsi import read_elsi_state
+from exciview.io.elsi import read_elsi_state, read_elsi_state_norms
 
 
 def write_elsi(path, columns, *, endian="<", complex_values=True, version=170915):
@@ -40,10 +40,12 @@ class ElsiReaderTests(unittest.TestCase):
                     path = directory / f"complex-{ord(endian)}.csc"
                     write_elsi(path, [[(0, 1 + 0j)], [(1, 0 + 1j)], [(2, -1 + 0j)]], endian=endian)
                     self.assertEqual(read_elsi_state(path, 1).toarray().ravel().tolist(), [0j, 1j, 0j])
+                    self.assertEqual(read_elsi_state_norms(path).tolist(), [1.0, 1.0, 1.0])
 
                     path = directory / f"real-{ord(endian)}.csc"
                     write_elsi(path, [[(0, 1.0)], [], [(2, -1.0)]], endian=endian, complex_values=False)
                     self.assertEqual(read_elsi_state(path, 2).toarray().ravel().tolist(), [0.0, 0.0, -1.0])
+                    self.assertEqual(read_elsi_state_norms(path).tolist(), [1.0, 0.0, 1.0])
 
     def test_rejects_bad_header_size_and_state(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -71,6 +73,8 @@ class ElsiReaderTests(unittest.TestCase):
             write_elsi(path, [[(0, 0.5), (0, 0.5)], []], complex_values=False)
             with self.assertRaisesRegex(ValueError, "duplicate"):
                 read_elsi_state(path, 0)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                read_elsi_state_norms(path)
 
     def test_exciton_rejects_non_unit_norm(self):
         with tempfile.TemporaryDirectory() as directory:

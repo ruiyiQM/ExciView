@@ -17,3 +17,7 @@ dependencies = [
 
 [project.scripts]
 exciview = "exciview.main:main"
+exciview-validate = "exciview.validate:main"
+
+[tool.setuptools.packages.find]
+include = ["exciview*"]
