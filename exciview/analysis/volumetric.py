@@ -88,7 +88,9 @@ def _same_grid(reference, candidate):
     )
 
 
-def sum_average_density(exciton, pattern, control_file="cube_snippet.in"):
+def sum_average_density(
+    exciton, pattern, control_file="cube_snippet.in", output_directory="."
+):
     """Validate requested cubes and write retained-weight-normalized averages."""
     if not ASE_AVAILABLE:
         raise ImportError("ASE is required for cube operations.")
@@ -158,7 +160,7 @@ def sum_average_density(exciton, pattern, control_file="cube_snippet.in"):
                 omitted_weight < -1e-10):
             raise ValueError(f"Invalid retained {label} weight: {retained_weight}.")
         average = total / retained_weight
-        output = Path(f"avg_{output_stem}_state_{exciton.id}.cube")
+        output = Path(output_directory) / f"avg_{output_stem}_state_{exciton.id}.cube"
         comment = (
             f"ExciView average {label} density; state={exciton.id}; "
             f"retained_weight={retained_weight:.15g}; "
@@ -175,6 +177,7 @@ def sum_average_density(exciton, pattern, control_file="cube_snippet.in"):
         }
 
     report = {
+        "source_files": tuple(sorted(used_files)),
         "hole": write_average(
             hole_sum, selected_hole, float(hole_weights.sum()), "hole", "hole"
         ),

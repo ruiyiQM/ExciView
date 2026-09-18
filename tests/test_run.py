@@ -9,11 +9,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+from ase import Atoms
+from ase.io.cube import write_cube
 
 from exciview.analysis.spectrum import (
     gaussian_absorption_spectrum,
     lorentzian_absorption_spectrum,
 )
+from exciview.analysis.volumetric import generate_cube_inputs
+from exciview.data import Exciton
+from exciview.io.cube_tools import read_cube_grid
 from exciview.main import main
 from exciview.run import RunMetadata
 from exciview.spectrum_cli import main as spectrum_main, write_spectrum_csv
@@ -141,6 +146,98 @@ class RunMetadataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 validate_run(directory, manifest)
 
+    def test_validates_average_density_golden_data_and_json_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            write_run(directory)
+            manifest_path = write_manifest(directory)
+
+            exciton = Exciton(0, 2, 1, 1, (2, 1, 1))
+            exciton.v_start = 2
+            exciton.c_start = 3
+            exciton.load_from_aims(directory / "bse_eigenvector.csc")
+            snippet = directory / "cube_snippet.in"
+            generate_cube_inputs(exciton, 0.01, snippet)
+
+            atoms = Atoms("H", positions=[[0.1, 0.2, 0.3]], cell=np.diag([2.0] * 3), pbc=True)
+            for index, (band, value) in enumerate(((2, 1.0), (3, 2.0)), start=1):
+                path = directory / (
+                    f"cube_{index:03d}_eigenstate_density_{band:05d}_"
+                    "spin_1_k_point_0001.cube"
+                )
+                with path.open("w") as file:
+                    write_cube(
+                        file, atoms, data=np.full((2, 2, 2), value),
+                        origin=(0.1, 0.2, 0.3), comment="synthetic density",
+                    )
+
+            manifest = json.loads(manifest_path.read_text())
+            for path in (snippet, *directory.glob("cube_*.cube")):
+                data = path.read_bytes()
+                manifest["files"][path.name] = {
+                    "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()
+                }
+            _, _, origin, spacing = read_cube_grid(next(directory.glob("cube_*.cube")))
+            manifest["average_density"] = {
+                "state_index": 0,
+                "threshold": 0.01,
+                "snippet": snippet.name,
+                "cube_pattern": (
+                    "cube_*_eigenstate_density_{:05d}_spin_1_k_point_{:04d}.cube"
+                ),
+                "expected": {
+                    label: {
+                        "full_weight": 1.0,
+                        "retained_weight": 1.0,
+                        "omitted_weight": 0.0,
+                        "request_count": 1,
+                        "shape": [2, 2, 2],
+                        "origin": origin.tolist(),
+                        "spacing": spacing.tolist(),
+                        "data_sha256": hashlib.sha256(
+                            np.full((2, 2, 2), value, dtype="<f8").tobytes()
+                        ).hexdigest(),
+                    }
+                    for label, value in (("hole", 1.0), ("electron", 2.0))
+                },
+            }
+            manifest_path.write_text(json.dumps(manifest))
+
+            result = validate_run(directory, manifest_path)
+            self.assertEqual(result["average_density"]["hole"]["request_count"], 1)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(
+                    validation_main([str(directory), str(manifest_path), "--json"]), 0
+                )
+            json_result = json.loads(output.getvalue())
+            self.assertEqual(json_result["schema_version"], 1)
+            self.assertIn("average_density", json_result)
+
+            cube_name = next(directory.glob("cube_*.cube")).name
+            cube_record = manifest["files"].pop(cube_name)
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "not hash-pinned"):
+                validate_run(directory, manifest_path)
+            manifest["files"][cube_name] = cube_record
+
+            manifest["average_densit"] = manifest["average_density"]
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "Unsupported manifest field"):
+                validate_run(directory, manifest_path)
+            del manifest["average_densit"]
+
+            manifest["average_density"]["unexpected"] = True
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "average-density manifest field"):
+                validate_run(directory, manifest_path)
+            del manifest["average_density"]["unexpected"]
+
+            manifest["average_density"]["expected"]["hole"]["data_sha256"] = "0" * 64
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "data SHA-256"):
+                validate_run(directory, manifest_path)
+
     def test_golden_validation_checks_every_state_norm(self):
         with tempfile.TemporaryDirectory() as directory:
             write_run(directory)
@@ -178,7 +275,12 @@ class RunMetadataTests(unittest.TestCase):
                     )
                     np.testing.assert_allclose(data[:, 1], expected, rtol=1e-13)
                     self.assertEqual(result["point_count"], 3)
+                    self.assertIn("# schema_version=1", text)
+                    self.assertIn("# exciview_version=0.1.0", text)
                     self.assertIn(f"# broadening={broadening}", text)
+                    self.assertIn("# energy_min_eV=1", text)
+                    self.assertIn("# energy_max_eV=3", text)
+                    self.assertIn("# step_eV=1", text)
                     self.assertIn(f"# axis={axis}", text)
                     self.assertIn("# transition_dipole_sha256=", text)
                     with self.assertRaisesRegex(ValueError, "already exists"):
@@ -217,7 +319,7 @@ class RunMetadataTests(unittest.TestCase):
             write_run(directory)
             output = io.StringIO()
             with patch("builtins.input", side_effect=[directory, "0", "0"]), redirect_stdout(output):
-                main()
+                main([])
             self.assertIn("Detected (2, 1, 1) grid, 1 valence × 1 conduction", output.getvalue())
 
 

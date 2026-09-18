@@ -2,13 +2,19 @@
 
 import argparse
 import hashlib
+import io
 import json
 import math
 import sys
+import tempfile
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import numpy as np
 
+from .analysis.volumetric import generate_cube_inputs, sum_average_density
+from .data import Exciton
+from .io.cube_tools import read_cube_grid
 from .io.elsi import read_elsi_state_norms
 from .run import RunMetadata
 
@@ -21,17 +27,138 @@ def _sha256(path):
     return digest.hexdigest()
 
 
+def _density_sha256(data):
+    canonical = np.ascontiguousarray(data, dtype="<f8")
+    return hashlib.sha256(canonical.tobytes()).hexdigest()
+
+
+def _reject_unknown_fields(mapping, allowed, context):
+    unknown = set(mapping) - set(allowed)
+    if unknown:
+        raise ValueError(f"Unsupported {context} field(s): {sorted(unknown)}.")
+
+
+def _validate_average_density(directory, metadata, config, hashed_files):
+    _reject_unknown_fields(
+        config,
+        {"state_index", "threshold", "snippet", "cube_pattern", "expected"},
+        "average-density manifest",
+    )
+    _reject_unknown_fields(config["expected"], {"hole", "electron"}, "expected density")
+    density_fields = {
+        "full_weight", "retained_weight", "omitted_weight", "request_count",
+        "shape", "origin", "spacing", "data_sha256",
+    }
+    for label in ("hole", "electron"):
+        _reject_unknown_fields(
+            config["expected"][label], density_fields, f"expected {label} density"
+        )
+    state_index = config["state_index"]
+    threshold = config["threshold"]
+    snippet_name = config["snippet"]
+    cube_pattern = config["cube_pattern"]
+    if Path(snippet_name).name != snippet_name:
+        raise ValueError("Average-density snippet must be a basename.")
+    if Path(cube_pattern).is_absolute() or ".." in Path(cube_pattern).parts:
+        raise ValueError("Average-density cube pattern must stay inside the run directory.")
+
+    exciton = Exciton(
+        state_index, metadata.nk, metadata.nv, metadata.nc, metadata.k_grid
+    )
+    exciton.v_start = metadata.valence_bands[0]
+    exciton.c_start = metadata.conduction_bands[0]
+    with redirect_stdout(io.StringIO()):
+        exciton.load_from_aims(metadata.eigenvector_file)
+
+    snippet = directory / snippet_name
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        generated_snippet = Path(temporary_directory) / snippet_name
+        with redirect_stdout(io.StringIO()):
+            generate_cube_inputs(exciton, threshold, generated_snippet)
+        if generated_snippet.read_bytes() != snippet.read_bytes():
+            raise ValueError("Average-density cube snippet does not match state/threshold.")
+        with redirect_stdout(io.StringIO()):
+            report = sum_average_density(
+                exciton,
+                str(directory / cube_pattern),
+                control_file=snippet,
+                output_directory=temporary_directory,
+            )
+        for source_file in report["source_files"]:
+            try:
+                relative = source_file.relative_to(directory)
+            except ValueError as error:
+                raise ValueError("Average-density cube resolves outside the run directory.") from error
+            if len(relative.parts) != 1 or relative.name not in hashed_files:
+                raise ValueError(
+                    f"Average-density source cube is not hash-pinned: {relative}."
+                )
+
+        result = {}
+        for label in ("hole", "electron"):
+            expected = config["expected"][label]
+            actual_report = report[label]
+            for key in ("full_weight", "retained_weight", "omitted_weight"):
+                if not math.isclose(
+                    actual_report[key], expected[key], rel_tol=1e-12, abs_tol=1e-12
+                ):
+                    raise ValueError(f"Average-density {label} {key} mismatch.")
+            if actual_report["request_count"] != expected["request_count"]:
+                raise ValueError(f"Average-density {label} request count mismatch.")
+            data, _, origin, spacing = read_cube_grid(actual_report["output"])
+            if list(data.shape) != expected["shape"]:
+                raise ValueError(f"Average-density {label} shape mismatch.")
+            digest = _density_sha256(data)
+            if digest != expected["data_sha256"]:
+                raise ValueError(f"Average-density {label} data SHA-256 mismatch.")
+            if not np.allclose(origin, expected["origin"], rtol=0, atol=1e-10):
+                raise ValueError(f"Average-density {label} origin mismatch.")
+            if not np.allclose(spacing, expected["spacing"], rtol=0, atol=1e-10):
+                raise ValueError(f"Average-density {label} spacing mismatch.")
+            result[label] = {
+                "request_count": actual_report["request_count"],
+                "retained_weight": actual_report["retained_weight"],
+                "data_sha256": digest,
+            }
+    return result
+
+
 def validate_run(directory, manifest_file):
     """Validate a run directory against one versioned golden manifest."""
     directory = Path(directory).expanduser().resolve()
     manifest = json.loads(Path(manifest_file).read_text())
     if manifest.get("schema_version") != 1:
         raise ValueError("Unsupported validation manifest schema.")
+    allowed_keys = {
+        "schema_version", "name", "provenance", "metadata", "files",
+        "eigenvector_norms", "average_density",
+    }
+    _reject_unknown_fields(manifest, allowed_keys, "manifest")
+    metadata_fields = {
+        "aims_version", "aims_commit", "k_grid", "n_electrons", "n_spin",
+        "valence_bands", "conduction_bands", "bse_channel", "tda",
+        "cell_volume_bohr3", "dimension",
+    }
+    _reject_unknown_fields(manifest["metadata"], metadata_fields, "metadata")
+    _reject_unknown_fields(
+        manifest["eigenvector_norms"],
+        {"count", "tolerance", "observed_max_abs_error"},
+        "eigenvector-norm",
+    )
+    for name, file_record in manifest["files"].items():
+        _reject_unknown_fields(file_record, {"bytes", "sha256"}, f"file {name!r}")
+    core_files = {"control.in", "geometry.in", "aims.out", "bse_eigenvector.csc"}
+    missing_core_files = core_files - set(manifest["files"])
+    if missing_core_files:
+        raise ValueError(
+            f"Manifest does not hash required run file(s): {sorted(missing_core_files)}."
+        )
 
     metadata = RunMetadata.from_directory(directory)
     expected = manifest["metadata"]
     actual = {
         "aims_version": metadata.aims_version,
+        "aims_commit": metadata.aims_commit,
         "k_grid": list(metadata.k_grid),
         "n_electrons": metadata.n_electrons,
         "n_spin": metadata.n_spin,
@@ -78,27 +205,38 @@ def validate_run(directory, manifest_file):
             f"Eigenvector normalization error {max_norm_error:.3e} exceeds "
             f"{expected_norms['tolerance']:.3e}."
         )
-    return {
+    result = {
+        "schema_version": 1,
         "name": manifest["name"],
         "dimension": metadata.dimension,
         "max_norm_error": max_norm_error,
     }
+    if "average_density" in manifest:
+        result["average_density"] = _validate_average_density(
+            directory, metadata, manifest["average_density"], set(manifest["files"])
+        )
+    return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_directory")
     parser.add_argument("manifest")
+    parser.add_argument("--json", action="store_true", help="Write the result as JSON")
     args = parser.parse_args(argv)
     try:
         result = validate_run(args.run_directory, args.manifest)
     except (FileNotFoundError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    print(
-        f"PASS: {result['name']} — {result['dimension']} states, "
-        f"max norm error {result['max_norm_error']:.3e}"
-    )
+    if args.json:
+        print(json.dumps(result, sort_keys=True))
+    else:
+        suffix = ", average density verified" if "average_density" in result else ""
+        print(
+            f"PASS: {result['name']} — {result['dimension']} states, "
+            f"max norm error {result['max_norm_error']:.3e}{suffix}"
+        )
     return 0
 
 

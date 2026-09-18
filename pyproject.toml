@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "exciview"
 version = "0.1.0"
 description = "BSE Wavefunction Analysis Tools for FHI-aims"
+readme = "README.md"
+requires-python = ">=3.9"
 authors = [
   { name="Ruiyi Zhou", email="ruiyi.zhou@phys.chem.ethz.ch" },
 ]
@@ -14,6 +16,19 @@ dependencies = [
   "scipy",
   "ase",
 ]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Chemistry",
+  "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.urls]
+Repository = "https://github.com/ruiyiQM/ExciView"
 
 [project.scripts]
 exciview = "exciview.main:main"

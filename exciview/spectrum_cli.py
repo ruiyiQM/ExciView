@@ -3,10 +3,12 @@
 import argparse
 import hashlib
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 
+from . import __version__
 from .analysis.spectrum import (
     gaussian_absorption_spectrum,
     lorentzian_absorption_spectrum,
@@ -74,8 +76,17 @@ def write_spectrum_csv(
 
     with output_file.open("w") as file:
         file.write("# ExciView periodic BSE optical spectrum\n")
+        file.write("# schema_version=1\n")
+        file.write(f"# exciview_version={__version__}\n")
+        file.write(f"# python_version={sys.version.split()[0]}\n")
+        file.write(f"# numpy_version={np.__version__}\n")
+        file.write(f"# scipy_version={version('scipy')}\n")
+        file.write(f"# ase_version={version('ase')}\n")
         file.write(f"# broadening={broadening}\n")
         file.write(f"# width_eV={width_eV:.15g}\n")
+        file.write(f"# energy_min_eV={energy_min_eV:.15g}\n")
+        file.write(f"# energy_max_eV={energy_max_eV:.15g}\n")
+        file.write(f"# step_eV={step_eV:.15g}\n")
         file.write(f"# axis={axis}\n")
         file.write(f"# n_kpoints={run.nk}\n")
         file.write(f"# cell_volume_bohr3={run.cell_volume_bohr3:.15g}\n")

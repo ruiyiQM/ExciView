@@ -4,7 +4,7 @@
 
 **Implemented by:** Ruiyi Zhou (ETH Zurich) ruiyi.zhou@phys.chem.ethz.ch
 
-ExciView is a Python-based toolkit designed to analyze excited state wavefunctions (excitons) calculated using the Bethe-Salpeter Equation (BSE) formalism in **FHI-aims**. It bridges the gap between reciprocal space (k-space) eigenvector weights, real-space atomic contributions, and complex 3D volumetric wavefunctions.
+ExciView analyzes periodic Bethe--Salpeter Equation (BSE) excitations produced by **FHI-aims**. It connects reciprocal-space eigenvector weights with atomic projections, optical spectra, and incoherent average electron/hole densities.
 
 ## 🚀 Key Features
 
@@ -13,10 +13,35 @@ ExciView is a Python-based toolkit designed to analyze excited state wavefunctio
 *   **Optical Spectrum:** Parses `BSE_transition_dipole.dat` and produces Gaussian- or Lorentz-broadened $\epsilon_2$ spectra following the official tutorial and MgO production workflow.
 *   **Real-Space Projection (Mulliken):** Performs decomposition analysis for particle (electron) and hole densities in systems with Periodic Boundary Conditions, including per-atom orbital angular momentum ($s, p, d, f$) breakdown.
 *   **Average Volumetric Density:** Generates `.cube` files from retained-weight-normalized incoherent sums, after validating every requested band/k-point mapping and cube grid.
-*   **Conditional Wavefunction Analysis:** Calculates the correlated electron density distribution for a specific *fixed* hole position ($\rho_e(\mathbf{r} | \mathbf{r}_h)$) by performing coherent wavefunction summation.
-*   **Smart Thresholding:** Optimizes computational cost by identifying dominant $k$-points/bands and generating optimized input snippets for FHI-aims.
+*   **Smart Thresholding:** Identifies dominant $k$-points/bands and generates compact FHI-aims input snippets.
+
+## Installation
+
+ExciView supports Python 3.9--3.12:
+
+```sh
+python -m pip install .
+exciview --version
+```
+
+## Support matrix
+
+| Input or analysis | Status |
+| --- | --- |
+| Periodic, spin-unpolarized, TDA BSE on a full unshifted regular k-grid | Supported and fail-closed |
+| ELSI CSC random state access (real or complex, little or big endian) | Supported |
+| Reciprocal/band statistics and Mulliken projection | Supported |
+| Gaussian/Lorentzian optical spectra from `BSE_transition_dipole.dat` | Supported |
+| Incoherent average electron/hole `eigenstate_density` cubes | Supported |
+| Shifted or irreducible grids, SOC, spin polarization, non-TDA BSE | Rejected |
+| Periodic conditional density from coherent complex wavefunctions | Not supported; phase/normalization contract pending |
+| Molecular LR-TDDFT, BSE, or GW analysis | Not supported |
+
+Unsupported modes are not exposed by the public CLI. ExciView never reconstructs a coherent conditional density from phase-free `eigenstate_density = |psi|^2` cubes.
 
 ## Input contract
+
+See the [complete periodic workflow and troubleshooting guide](docs/periodic-bse-workflow.md).
 
 For periodic BSE, request `output bse_eigenvectors` in FHI-aims and keep `control.in`, `aims.out`, and the resulting `bse_eigenvector.csc` together. Run `exciview` and enter that directory; ExciView derives the full k-grid, active valence/conduction bands, cell volume, and BSE dimension and cross-checks them against the ELSI file. State indices are zero-based. The current metadata reader deliberately rejects shifted/irreducible grids, SOC, spin polarization, non-TDA runs, malformed CSC data, and non-unit exciton vectors.
 
@@ -47,17 +72,18 @@ exciview-spectrum RUN_DIRECTORY spectrum.csv \
 
 ## Golden validation
 
-The repository stores only a small manifest; the real Si validation artifact remains on Euler. Validate an exact artifact copy with:
+The repository stores only small versioned manifests; the real Si artifacts remain on Euler. Validate an exact artifact copy with:
 
 ```sh
 exciview-validate RUN_DIRECTORY validation/si-777-1v1c.json
+exciview-validate RUN_DIRECTORY validation/si-777-1v1c-average-density.json --json
 ```
 
-This checks run metadata, file sizes and SHA-256 hashes, every ELSI CSC column, and all eigenvector norms.
+The base manifest checks run metadata, file sizes and SHA-256 hashes, every ELSI CSC column, and every eigenvector norm. The average-density manifest additionally regenerates the request snippet, validates all 16 source cubes, rebuilds both averages in a temporary directory, and checks canonical density hashes, grids, request counts, and retained probability mass. JSON output is the versioned machine-readable validation result; schemas live in `validation/manifest-v1.schema.json` and `validation/result-v1.schema.json`.
 
 ## 📋 Workflow
 
-The tool operates via an interactive menu with four main analysis pipelines:
+The `exciview` command operates via an interactive menu with three supported analysis pipelines:
 
 ### 1. Atomic Population Pipeline (Mulliken)
 *   **Phase 1 (Screening):** Scans the binary BSE file to identify dominant $k$-points ($W_k > \epsilon$) and generates a `mulliken_snippet.in` for FHI-aims.
@@ -70,18 +96,32 @@ The tool operates via an interactive menu with four main analysis pipelines:
 ### 3. Brillouin Zone & Band Analysis
 *   **Phase 5 (Statistics):** Performs a pure statistical analysis of the BSE eigenvector to report the dominant $k$-points and the dominant band transitions (e.g., HOMO-1 $\to$ LUMO) responsible for the excitation.
 
-### 4. Conditional Density Pipeline (To be added)
-*   **Phase 6 (Input Gen):** Generates input requests for raw `eigenstate` wavefunctions (preserving phase information) for relevant bands.
-*   **Phase 7 (Coherent Sum):** Asks for a fixed hole coordinate $\mathbf{r}_h$, extracts hole amplitudes, computes mixing coefficients, and constructs the conditional electron density $\rho_{cond}(\mathbf{r})$.
-
 ## 🛠 Roadmap / To-Do
 
 - [x] **Volumetric Plotting:** Generate `.cube` files for average hole/electron density visualization.
 - [ ] **Conditional Density:** Calculate electron density distribution for a fixed hole position.
 - [ ] **Molecular Analysis:** Support for finite systems (Molecules) covering LR-TDDFT, BSE, and full-frequency GW analysis.
 
+## Release checks
+
+GitHub Actions runs unit/integration tests, byte-compilation, wheel builds, and installed CLI smoke tests on Python 3.9--3.12. A local equivalent is:
+
+```sh
+python -m unittest discover -s tests -p 'test_*.py'
+python -m compileall -q exciview
+python -m pip wheel . --no-deps --wheel-dir dist
+```
+
+Large scientific artifacts are deliberately excluded from Git; their manifests contain exact FHI-aims provenance, parameters, byte sizes, and SHA-256 hashes. The synthetic release benchmark exercises random-state reads from a 100,000-state sparse ELSI file, a full norm scan, and streaming accumulation of 16 cubes:
+
+```sh
+PYTHONPATH=. python benchmarks/benchmark_pipeline.py
+```
+
+The checked release measurement is `validation/performance-2026-09-18.json`; timings are descriptive rather than brittle CI pass/fail limits.
+
 ## 📦 Requirements
-*   Python 3.x
+*   Python 3.9--3.12
 *   NumPy
 *   SciPy
 *   **ASE (Atomic Simulation Environment)** (Required for Cube file operations)

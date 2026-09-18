@@ -69,10 +69,7 @@ Because BSE Hamiltonians are computationally expensive, ExciView employs an opti
 ExciView is a Python package that requires \texttt{numpy}, \texttt{scipy}, and \texttt{ase} (Atomic Simulation Environment).
 
 \subsection{Prerequisites}
-Ensure you have Python 3.8+ installed. 
-\begin{lstlisting}[language=bash]
-pip install numpy scipy ase
-\end{lstlisting}
+Use a supported Python release (3.9--3.12). Dependencies are installed with the package.
 
 \subsection{Installing ExciView}
 Navigate to the root directory of the package (where \texttt{pyproject.toml} is located) and run:
@@ -88,7 +85,7 @@ exciview
 % =============================================================================
 \section{The Main Menu (Workflow Overview)}
 % =============================================================================
-When you launch ExciView, you will see the interactive menu. The workflow is divided into four logical pipelines.
+When you launch ExciView, you will see the interactive menu. It exposes three supported analysis pipelines.
 
 \begin{lstlisting}
 ==================================================
@@ -99,8 +96,6 @@ When you launch ExciView, you will see the interactive menu. The workflow is div
 3. Phase 3: Generate Cube Inputs (Avg Density)
 4. Phase 4: Analyze Cube Files (Avg Density)
 5. Phase 5: BZ & Band Analysis (Text Only)
-6. Phase 6: Generate Conditional Inputs
-7. Phase 7: Analyze Conditional Density
 0. Exit
 \end{lstlisting}
 
@@ -125,6 +120,10 @@ Before starting, keep the following files in one completed FHI-aims run director
     \item \texttt{BSE\_transition\_dipole.dat}: Optional optical-spectrum data.
 \end{itemize}
 Start \texttt{exciview}, enter this directory, and select a zero-based exciton state index. The dimensions and absolute band ranges are detected automatically; inconsistent or incomplete runs are rejected.
+
+The supported contract is periodic, spin-unpolarized, TDA BSE on a full, unshifted regular k-grid. Shifted or irreducible grids, SOC, spin polarization, and non-TDA BSE are rejected. Conditional periodic density is not supported because no complex-wavefunction phase and normalization contract has yet been validated; phase-free \texttt{eigenstate\_density} cubes cannot reconstruct it.
+
+For reproducible non-interactive workflows, use \texttt{exciview-spectrum} to export a self-describing CSV and \texttt{exciview-validate RUN MANIFEST} (optionally with \texttt{--json}) to verify a versioned golden artifact. Run each command with \texttt{--help} for its complete arguments.
 
 % -----------------------------------------------------------------------------
 \subsection{Pipeline A: Atomic Population (Mulliken)}
@@ -167,29 +166,14 @@ Prints a report to the terminal showing:
     \item Estimated exciton radius (based on k-space spread).
 \end{itemize}
 
-% -----------------------------------------------------------------------------
-\subsection{Pipeline D: Conditional Density}
-\textit{Use this to visualize the electron distribution for a fixed hole position.}
-
-\textbf{Option 6: Generate Inputs} \\
-Generates \texttt{cube\_cond\_snippet.in}. Requests complex wavefunctions (\texttt{eigenstate} and \texttt{eigenstate\_imag}).
-
-\textbf{Option 7: Analyze Density} \\
-Requires a fixed hole coordinate $\mathbf{r}_h$. Performs a coherent summation:
-\[ \Psi_{cond}(\mathbf{r}_e) = \sum_{c, \mathbf{k}} \left( \sum_v A_{vc}^{\mathbf{k}} \psi_{v\mathbf{k}}^*(\mathbf{r}_h) \right) \psi_{c\mathbf{k}}(\mathbf{r}_e) \]
-\textbf{Output:} \texttt{cond\_density\_state\_X.cube}.
-
 \newpage
 
 % =============================================================================
 \section{Troubleshooting}
 % =============================================================================
 
-\textbf{Q: What is the "Offset" in Phase 2/4?} \\
+\textbf{Q: What is the "Offset" in Phase 2?} \\
 A: FHI-aims numbers output files sequentially based on the order of commands in \texttt{control.in}. If your first \texttt{output band\_mulliken} command results in a file named \texttt{bandmlk1011.out}, then your offset is \textbf{1011}.
-
-\textbf{Q: My Conditional Density (Phase 7) looks wrong/empty.} \\
-A: Ensure your FHI-aims version supports \texttt{output cube eigenstate\_imag}. If it does not, you cannot retrieve the phase information necessary for periodic systems ($k \neq \Gamma$).
 
 \textbf{Q: "File Not Found" errors.} \\
 A: Ensure you have run FHI-aims after the Generation Phase (Odd numbers) and before the Analysis Phase (Even numbers). The Python script does not run FHI-aims for you; it only prepares the input and analyzes the output.
