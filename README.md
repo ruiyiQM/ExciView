@@ -10,6 +10,7 @@ ExciView is a Python-based toolkit designed to analyze excited state wavefunctio
 
 *   **Efficient Binary I/O:** Reads specific eigenvectors directly from large ELSI binary files without loading the full matrix into memory.
 *   **Reciprocal Space Analysis:** Analyzes momentum distribution ($k$-weights) and identifies dominant orbital transitions (e.g., HOMO/LUMO character) across the Brillouin zone.
+*   **Optical Spectrum:** Parses `BSE_transition_dipole.dat` and produces Gaussian- or Lorentz-broadened $\epsilon_2$ spectra following the official tutorial and MgO production workflow.
 *   **Real-Space Projection (Mulliken):** Performs decomposition analysis for particle (electron) and hole densities in systems with Periodic Boundary Conditions, including per-atom orbital angular momentum ($s, p, d, f$) breakdown.
 *   **Average Volumetric Density:** Generates `.cube` files for the average hole and electron densities by performing weighted incoherent sums of band densities.
 *   **Conditional Wavefunction Analysis:** Calculates the correlated electron density distribution for a specific *fixed* hole position ($\rho_e(\mathbf{r} | \mathbf{r}_h)$) by performing coherent wavefunction summation.
@@ -18,6 +19,17 @@ ExciView is a Python-based toolkit designed to analyze excited state wavefunctio
 ## Input contract
 
 For periodic BSE, request `output bse_eigenvectors` in FHI-aims and pass the resulting `bse_eigenvector.csc` to ExciView. State indices are zero-based. `Nk × Nv × Nc` must equal the ELSI matrix dimension; ExciView rejects malformed CSC data and non-unit exciton vectors instead of silently analyzing them.
+
+```python
+from exciview.io import parse_bse_transition_dipoles
+from exciview.analysis.spectrum import lorentzian_absorption_spectrum
+
+energies, dipoles = parse_bse_transition_dipoles("BSE_transition_dipole.dat")
+epsilon2_x = lorentzian_absorption_spectrum(
+    energies, dipoles, energy_grid_eV, width_eV=0.18,
+    n_kpoints=Nk, cell_volume_bohr3=volume_bohr3,
+)
+```
 
 ## 📋 Workflow
 

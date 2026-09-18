@@ -3,6 +3,28 @@
 import numpy as np
 import re
 
+def parse_bse_transition_dipoles(filename):
+    """Return excitation energies in eV and complex Cartesian dipoles."""
+    with open(filename, "r") as f:
+        first_line = f.readline()
+        rows = [line for line in f if line.strip()]
+
+    if first_line.strip() and ("Eigenvalue" not in first_line or "Real(S_x)" not in first_line):
+        rows.insert(0, first_line)
+    if not rows:
+        raise ValueError("BSE transition-dipole file contains no states.")
+
+    data = np.loadtxt(rows, ndmin=2)
+    if data.shape[1] != 10 or not np.all(np.isfinite(data)):
+        raise ValueError("Invalid BSE transition-dipole data.")
+
+    energies_eV = data[:, 0]
+    dipoles = data[:, [1, 4, 7]] + 1j * data[:, [2, 5, 8]]
+    if not np.allclose(np.abs(dipoles), data[:, [3, 6, 9]], rtol=0, atol=2e-6):
+        raise ValueError("Inconsistent BSE transition-dipole magnitudes.")
+    return energies_eV, dipoles
+
+
 def parse_mulliken_file(filename):
     """Parse band_mulliken output into ``band -> atom -> values`` mappings."""
     mulliken_data = {} 
