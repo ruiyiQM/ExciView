@@ -18,16 +18,18 @@ ExciView is a Python-based toolkit designed to analyze excited state wavefunctio
 
 ## Input contract
 
-For periodic BSE, request `output bse_eigenvectors` in FHI-aims and pass the resulting `bse_eigenvector.csc` to ExciView. State indices are zero-based. `Nk × Nv × Nc` must equal the ELSI matrix dimension; ExciView rejects malformed CSC data and non-unit exciton vectors instead of silently analyzing them.
+For periodic BSE, request `output bse_eigenvectors` in FHI-aims and keep `control.in`, `aims.out`, and the resulting `bse_eigenvector.csc` together. Run `exciview` and enter that directory; ExciView derives the full k-grid, active valence/conduction bands, cell volume, and BSE dimension and cross-checks them against the ELSI file. State indices are zero-based. The current metadata reader deliberately rejects shifted/irreducible grids, SOC, spin polarization, non-TDA runs, malformed CSC data, and non-unit exciton vectors.
 
 ```python
+from exciview.run import RunMetadata
 from exciview.io import parse_bse_transition_dipoles
 from exciview.analysis.spectrum import lorentzian_absorption_spectrum
 
-energies, dipoles = parse_bse_transition_dipoles("BSE_transition_dipole.dat")
+run = RunMetadata.from_directory("path/to/aims/run")
+energies, dipoles = parse_bse_transition_dipoles(run.transition_dipole_file)
 epsilon2_x = lorentzian_absorption_spectrum(
     energies, dipoles, energy_grid_eV, width_eV=0.18,
-    n_kpoints=Nk, cell_volume_bohr3=volume_bohr3,
+    n_kpoints=run.nk, cell_volume_bohr3=run.cell_volume_bohr3,
 )
 ```
 

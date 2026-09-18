@@ -8,6 +8,7 @@ import importlib.resources
 import numpy as np
 from exciview.io.aims_parser import parse_mulliken_file
 from exciview.data import Exciton
+from exciview.run import RunMetadata
 from exciview.analysis import reciprocal, mulliken, volumetric, conditional
 
 
@@ -44,17 +45,23 @@ def main():
     print("          ExciView: BSE Analysis Toolkit          ")
     print("==================================================")
     
-    # Read the ELSI filename and dimensions required to interpret its state vector.
-    fname = input("Binary filename: ").strip() or "BSE_eigenvectors.dat"
-    if not os.path.exists(fname): return print("File not found.")
-    
-    s_idx = int(input("State Index: "))
-    nv = int(input("Nv: ")); nc = int(input("Nc: ")); nk = int(input("Nk: "))
-    kx = int(input("Kx: ")); ky = int(input("Ky: ")); kz = int(input("Kz: "))
-    
+    run_dir = input("FHI-aims run directory [.]: ").strip() or "."
+    try:
+        metadata = RunMetadata.from_directory(run_dir)
+    except (FileNotFoundError, ValueError) as error:
+        return print(f"[Error] {error}")
+
+    print(
+        f"Detected {metadata.k_grid} grid, {metadata.nv} valence × "
+        f"{metadata.nc} conduction bands, {metadata.bse_channel} TDA."
+    )
+    s_idx = int(input(f"State Index [0-{metadata.dimension - 1}]: "))
+
     # Load the selected state once; all menu actions reuse this in-memory object.
-    exciton = Exciton(s_idx, nk, nv, nc, (kx, ky, kz))
-    exciton.load_from_aims(fname)
+    exciton = Exciton(s_idx, metadata.nk, metadata.nv, metadata.nc, metadata.k_grid)
+    exciton.v_start = metadata.valence_bands[0]
+    exciton.c_start = metadata.conduction_bands[0]
+    exciton.load_from_aims(metadata.eigenvector_file)
     
     while True:
         print("\n--- Menu ---")
@@ -75,19 +82,13 @@ def main():
             t = float(input("Thresh %: "))/100
             mulliken.generate_mulliken_inputs(exciton, t)
         elif opt == "2":
-            exciton.v_start = int(input("Abs Valence Start: "))
-            exciton.c_start = int(input("Abs Conduction Start: "))
             pat = input("Pattern: ")
             off = int(input("Offset: "))
             mulliken.analyze_mulliken_output(exciton, pat, off, "mulliken_snippet.in", exciton.v_start, exciton.c_start)
         elif opt == "3":
-            exciton.v_start = int(input("Abs Valence Start: "))
-            exciton.c_start = int(input("Abs Conduction Start: "))
             t = float(input("Thresh %: "))/100
             volumetric.generate_cube_inputs(exciton, t)
         elif opt == "4":
-            exciton.v_start = int(input("Abs Valence Start: "))
-            exciton.c_start = int(input("Abs Conduction Start: "))
             pat = input("Pattern: ")
             volumetric.sum_average_density(exciton, pat)
         elif opt == "5":
