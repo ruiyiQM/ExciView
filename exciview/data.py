@@ -36,8 +36,13 @@ class Exciton:
         if dense_vec.shape[0] != expected:
             raise ValueError(f"Dimension mismatch: Expected {expected}, got {dense_vec.shape[0]}")
             
-        self.coefficients = dense_vec.reshape((self.nk, self.nv, self.nc))
-        self.weights = np.abs(self.coefficients)**2
+        coefficients = dense_vec.reshape((self.nk, self.nv, self.nc))
+        weights = np.abs(coefficients)**2
+        norm = weights.sum()
+        if not np.isfinite(norm) or not np.isclose(norm, 1.0, rtol=1e-8, atol=1e-10):
+            raise ValueError(f"Invalid exciton normalization: {norm:.16g} (expected 1).")
+        self.coefficients = coefficients
+        self.weights = weights
         print("Data loaded successfully.")
 
     def get_hole_weights(self):

@@ -15,6 +15,10 @@ ExciView is a Python-based toolkit designed to analyze excited state wavefunctio
 *   **Conditional Wavefunction Analysis:** Calculates the correlated electron density distribution for a specific *fixed* hole position ($\rho_e(\mathbf{r} | \mathbf{r}_h)$) by performing coherent wavefunction summation.
 *   **Smart Thresholding:** Optimizes computational cost by identifying dominant $k$-points/bands and generating optimized input snippets for FHI-aims.
 
+## Input contract
+
+For periodic BSE, request `output bse_eigenvectors` in FHI-aims and pass the resulting `bse_eigenvector.csc` to ExciView. State indices are zero-based. `Nk × Nv × Nc` must equal the ELSI matrix dimension; ExciView rejects malformed CSC data and non-unit exciton vectors instead of silently analyzing them.
+
 ## 📋 Workflow
 
 The tool operates via an interactive menu with four main analysis pipelines:
