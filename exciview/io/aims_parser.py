@@ -51,26 +51,40 @@ def parse_mulliken_file(filename):
     return mulliken_data
 
 def parse_control_for_cubes(control_file="cube_snippet.in"):
-    """Return the (k-point, band) cube requests found in an input snippet."""
-    valid_cubes = set()
-    current_band = None
-    try:
-        with open(control_file, 'r') as f:
-            for line in f:
-                parts = line.strip().split()
-                if not parts: continue
-                # Remember the band associated with the next k-point modifier.
-                if parts[0] == "output" and "cube" in parts:
-                    try: current_band = int(parts[-1])
-                    except: current_band = None
-                # Pair the remembered band with the requested k-point index.
-                elif "cube" in parts and "kpoint" in parts:
-                    try:
-                        k_idx = int(parts[-1])
-                        if current_band is not None: valid_cubes.add((k_idx, current_band))
-                    except: pass
-    except FileNotFoundError: return None
-    return valid_cubes
+    """Return unique ``(k-point, band)`` density requests from a snippet."""
+    requests = set()
+    pending_band = None
+    with open(control_file, "r") as f:
+        for line_number, line in enumerate(f, 1):
+            parts = line.split("#", 1)[0].split()
+            if not parts:
+                continue
+            if parts[:3] == ["output", "cube", "eigenstate_density"]:
+                if pending_band is not None or len(parts) != 4:
+                    raise ValueError(f"Invalid cube request at line {line_number}.")
+                try:
+                    pending_band = int(parts[3])
+                except ValueError as error:
+                    raise ValueError(f"Invalid cube band at line {line_number}.") from error
+                if pending_band <= 0:
+                    raise ValueError(f"Invalid cube band at line {line_number}.")
+            elif parts[:2] == ["cube", "kpoint"]:
+                if pending_band is None or len(parts) != 3:
+                    raise ValueError(f"Orphan cube k-point at line {line_number}.")
+                try:
+                    kpoint = int(parts[2])
+                except ValueError as error:
+                    raise ValueError(f"Invalid cube k-point at line {line_number}.") from error
+                request = (kpoint, pending_band)
+                if kpoint <= 0 or request in requests:
+                    raise ValueError(f"Invalid or duplicate cube request at line {line_number}.")
+                requests.add(request)
+                pending_band = None
+    if pending_band is not None:
+        raise ValueError("Cube request is missing its k-point modifier.")
+    if not requests:
+        raise ValueError("Cube snippet contains no eigenstate-density requests.")
+    return requests
 
 def parse_snippet_for_mapping(filename):
     """Extract k-point labels from the generated Mulliken snippet."""

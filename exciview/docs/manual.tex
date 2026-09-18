@@ -146,12 +146,14 @@ Reads the \texttt{bandmlk*.out} files.
 \textit{Use this to visualize the general shape of the hole and electron clouds.}
 
 \textbf{Option 3: Generate Inputs} \\
-Generates \texttt{cube\_snippet.in}. It requests \texttt{eigenstate\_density} ($|\psi|^2$) only for bands with significant weight.
+Generates \texttt{cube\_snippet.in}. It requests \texttt{eigenstate\_density} ($|\psi|^2$) only for bands with significant weight and records the full, retained, and omitted hole/electron probability mass.
 
 \textbf{Option 4: Sum Cubes} \\
-Reads the \texttt{.cube} files and performs a weighted incoherent sum:
-\[ \rho_{avg}(\mathbf{r}) = \sum_{k,n} W_{k,n} |\psi_{n,k}(\mathbf{r})|^2 \]
-\textbf{Output:} \texttt{avg\_hole\_state\_X.cube} and \texttt{avg\_elec\_state\_X.cube}.
+For the selected set $S$, performs the retained-weight-normalized incoherent sum
+\[ \rho_{avg}(\mathbf{r}) = \frac{1}{M_S}\sum_{(k,n)\in S} W_{k,n} |\psi_{n,k}(\mathbf{r})|^2, \qquad M_S=\sum_{(k,n)\in S}W_{k,n}. \]
+Each snippet request must map to exactly one nonzero cube. All cubes must have identical shape, origin, voxel vectors, cell/PBC, atomic numbers, and positions. Missing, duplicate, out-of-active-space, or inconsistent inputs stop processing before either output is written. The reference cube origin is preserved.
+
+\textbf{Output:} \texttt{avg\_hole\_state\_X.cube} and \texttt{avg\_elec\_state\_X.cube}; the terminal report includes full, retained ($M_S$), and omitted weight for each carrier.
 
 % -----------------------------------------------------------------------------
 \subsection{Pipeline C: Reciprocal Space Analysis}

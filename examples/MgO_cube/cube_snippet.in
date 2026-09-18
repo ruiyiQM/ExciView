@@ -1,4 +1,5 @@
-# Cube Snippet | State 1 | Thresh 1.0%
+# Legacy MgO cube request mapping | State 1 | Thresh 1.0%
+# BSE weights and complete valid cube artifacts are not bundled; do not treat as a validated average.
 
 # --- HOLE CUBES ---
 output cube eigenstate_density 10
