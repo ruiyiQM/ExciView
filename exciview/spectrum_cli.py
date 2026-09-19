@@ -2,7 +2,9 @@
 
 import argparse
 import hashlib
+import os
 import sys
+import tempfile
 from importlib.metadata import version
 from pathlib import Path
 
@@ -74,27 +76,37 @@ def write_spectrum_csv(
     )
     transition_hash = _sha256(run.transition_dipole_file)
 
-    with output_file.open("w") as file:
-        file.write("# ExciView periodic BSE optical spectrum\n")
-        file.write("# schema_version=1\n")
-        file.write(f"# exciview_version={__version__}\n")
-        file.write(f"# python_version={sys.version.split()[0]}\n")
-        file.write(f"# numpy_version={np.__version__}\n")
-        file.write(f"# scipy_version={version('scipy')}\n")
-        file.write(f"# ase_version={version('ase')}\n")
-        file.write(f"# broadening={broadening}\n")
-        file.write(f"# width_eV={width_eV:.15g}\n")
-        file.write(f"# energy_min_eV={energy_min_eV:.15g}\n")
-        file.write(f"# energy_max_eV={energy_max_eV:.15g}\n")
-        file.write(f"# step_eV={step_eV:.15g}\n")
-        file.write(f"# axis={axis}\n")
-        file.write(f"# n_kpoints={run.nk}\n")
-        file.write(f"# cell_volume_bohr3={run.cell_volume_bohr3:.15g}\n")
-        file.write(f"# fhi_aims_version={run.aims_version}\n")
-        file.write(f"# fhi_aims_commit={run.aims_commit or 'unknown'}\n")
-        file.write(f"# transition_dipole_sha256={transition_hash}\n")
-        file.write("energy_eV,epsilon2\n")
-        np.savetxt(file, np.column_stack((energy_grid_eV, epsilon2)), delimiter=",", fmt="%.15g")
+    with tempfile.NamedTemporaryFile(
+        "w", dir=output_file.parent, prefix=f".{output_file.name}.", delete=False
+    ) as file:
+        temporary = Path(file.name)
+        try:
+            file.write("# ExciView periodic BSE optical spectrum\n")
+            file.write("# schema_version=1\n")
+            file.write(f"# exciview_version={__version__}\n")
+            file.write(f"# python_version={sys.version.split()[0]}\n")
+            file.write(f"# numpy_version={np.__version__}\n")
+            file.write(f"# scipy_version={version('scipy')}\n")
+            file.write(f"# ase_version={version('ase')}\n")
+            file.write(f"# broadening={broadening}\n")
+            file.write(f"# width_eV={width_eV:.15g}\n")
+            file.write(f"# energy_min_eV={energy_min_eV:.15g}\n")
+            file.write(f"# energy_max_eV={energy_max_eV:.15g}\n")
+            file.write(f"# step_eV={step_eV:.15g}\n")
+            file.write(f"# axis={axis}\n")
+            file.write(f"# n_kpoints={run.nk}\n")
+            file.write(f"# cell_volume_bohr3={run.cell_volume_bohr3:.15g}\n")
+            file.write(f"# fhi_aims_version={run.aims_version}\n")
+            file.write(f"# fhi_aims_commit={run.aims_commit or 'unknown'}\n")
+            file.write(f"# transition_dipole_sha256={transition_hash}\n")
+            file.write("energy_eV,epsilon2\n")
+            np.savetxt(
+                file, np.column_stack((energy_grid_eV, epsilon2)), delimiter=",", fmt="%.15g"
+            )
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            raise
+    os.replace(temporary, output_file)
 
     peak_index = int(np.argmax(epsilon2))
     return {

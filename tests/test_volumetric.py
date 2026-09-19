@@ -62,7 +62,7 @@ class AverageDensityTests(unittest.TestCase):
             directory = Path(directory)
             exciton = make_exciton()
             snippet = directory / "cube_snippet.in"
-            generation = generate_cube_inputs(exciton, 0.2, snippet)
+            generation = generate_cube_inputs(exciton, 1.0, snippet)
             self.assertEqual(generation["hole_full_weight"], 1.0)
             self.assertEqual(generation["hole_retained_weight"], 1.0)
             self.assertEqual(generation["hole_omitted_weight"], 0.0)
@@ -77,7 +77,13 @@ class AverageDensityTests(unittest.TestCase):
                 "cube_*_eigenstate_density_{:05d}_spin_1_k_point_{:04d}.cube"
             )
             with working_directory(directory):
-                report = sum_average_density(exciton, pattern, snippet)
+                report = sum_average_density(
+                    exciton,
+                    pattern,
+                    snippet,
+                    bundle_prefix=directory / "density-result",
+                    density_unit="angstrom^-3",
+                )
 
             self.assertEqual(report["hole"]["full_weight"], 1.0)
             self.assertEqual(report["hole"]["retained_weight"], 1.0)
@@ -96,6 +102,19 @@ class AverageDensityTests(unittest.TestCase):
                 "retained_weight=1",
                 (directory / "avg_hole_state_4.cube").read_text().splitlines()[0],
             )
+            bundle = report["bundle"]["document"]
+            self.assertEqual(bundle["density_unit"], "angstrom^-3")
+            self.assertAlmostEqual(bundle["integrals"]["hole"], 180.0, places=4)
+            self.assertAlmostEqual(bundle["integrals"]["electron"], 360.0, places=4)
+            with np.load(report["bundle"]["npz"]) as arrays:
+                np.testing.assert_allclose(arrays["hole_density"], 1.5)
+                np.testing.assert_allclose(arrays["electron_density"], 3.0)
+            original = (directory / "avg_hole_state_4.cube").read_bytes()
+            with self.assertRaisesRegex(ValueError, "output already exists"):
+                sum_average_density(
+                    exciton, pattern, snippet, output_directory=directory
+                )
+            self.assertEqual((directory / "avg_hole_state_4.cube").read_bytes(), original)
 
     def test_reports_truncated_weight_and_rejects_unnormalized_input(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -103,6 +122,7 @@ class AverageDensityTests(unittest.TestCase):
             exciton = make_exciton()
             snippet = directory / "cube_snippet.in"
             report = generate_cube_inputs(exciton, 0.3, snippet)
+            self.assertEqual(report["retained_mass_target"], 0.3)
             self.assertEqual(report["hole_full_weight"], 1.0)
             self.assertEqual(report["hole_retained_weight"], 0.75)
             self.assertEqual(report["hole_omitted_weight"], 0.25)
@@ -129,7 +149,7 @@ class AverageDensityTests(unittest.TestCase):
             directory = Path(directory)
             exciton = make_exciton()
             snippet = directory / "cube_snippet.in"
-            generate_cube_inputs(exciton, 0.2, snippet)
+            generate_cube_inputs(exciton, 1.0, snippet)
             write_requested_cubes(directory)
             missing = directory / "cube_A_eigenstate_density_00003_spin_1_k_point_0002.cube"
             missing.unlink()
@@ -148,7 +168,7 @@ class AverageDensityTests(unittest.TestCase):
             directory = Path(directory)
             exciton = make_exciton()
             snippet = directory / "cube_snippet.in"
-            generate_cube_inputs(exciton, 0.2, snippet)
+            generate_cube_inputs(exciton, 1.0, snippet)
             write_requested_cubes(directory)
             mismatched = directory / "cube_A_eigenstate_density_00003_spin_1_k_point_0002.cube"
             write_density(mismatched, 0.0)
@@ -158,6 +178,12 @@ class AverageDensityTests(unittest.TestCase):
             )
             with working_directory(directory):
                 with self.assertRaisesRegex(ValueError, "identically zero"):
+                    sum_average_density(exciton, pattern, snippet)
+            self.assertFalse((directory / "avg_hole_state_4.cube").exists())
+
+            write_density(mismatched, -1.0)
+            with working_directory(directory):
+                with self.assertRaisesRegex(ValueError, "negative values"):
                     sum_average_density(exciton, pattern, snippet)
             self.assertFalse((directory / "avg_hole_state_4.cube").exists())
 

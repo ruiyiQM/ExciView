@@ -59,7 +59,7 @@ class TransitionDipoleTests(unittest.TestCase):
         )
         np.testing.assert_allclose(spectrum, [expected])
 
-    def test_reproduces_the_mgo_lorentzian_formula(self):
+    def test_reproduces_the_reference_lorentzian_formula(self):
         energy = 2.0
         width = 0.2
         dipole = 3.0
@@ -81,6 +81,12 @@ class TransitionDipoleTests(unittest.TestCase):
     def test_rejects_invalid_spectrum_parameters(self):
         with self.assertRaises(ValueError):
             gaussian_absorption_spectrum([2], [[1, 0, 0]], [2], 0, 1, 1)
+        with self.assertRaises(ValueError):
+            gaussian_absorption_spectrum([2], [[1, 0, 0]], [2], np.nan, 1, 1)
+        with self.assertRaises(ValueError):
+            gaussian_absorption_spectrum([2], [[1, 0, 0]], [2], 0.1, 1.5, 1)
+        with self.assertRaises(ValueError):
+            gaussian_absorption_spectrum([2], [[1, 0, 0]], [2], 0.1, 1, np.inf)
         with self.assertRaises(ValueError):
             gaussian_absorption_spectrum([2], [[1, 0, 0]], [2], 0.1, 1, 1, axis=3)
 

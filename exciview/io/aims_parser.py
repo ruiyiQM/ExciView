@@ -25,29 +25,78 @@ def parse_bse_transition_dipoles(filename):
     return energies_eV, dipoles
 
 
+def parse_mulliken_kpoint(filename):
+    """Return the fractional k-point recorded by one ``band_mulliken`` file."""
+    pattern = re.compile(
+        r"^\s*k point number:\s*\d+:\s*\(\s*([-+0-9.Ee]+)\s+"
+        r"([-+0-9.Ee]+)\s+([-+0-9.Ee]+)\s*\)"
+    )
+    points = []
+    with open(filename, "r") as file:
+        for line in file:
+            match = pattern.match(line)
+            if match:
+                point = tuple(float(value) for value in match.groups())
+                if not np.all(np.isfinite(point)):
+                    raise ValueError(f"Nonfinite Mulliken k-point header: {filename}")
+                points.append(point)
+    if not points or any(
+        not np.allclose(point, points[0], rtol=0, atol=5e-8) for point in points[1:]
+    ):
+        raise ValueError(f"Mulliken file has inconsistent k-point headers: {filename}")
+    return points[0]
+
+
 def parse_mulliken_file(filename):
-    """Parse band_mulliken output into ``band -> atom -> values`` mappings."""
-    mulliken_data = {} 
+    """Parse one spin-unpolarized FHI-aims ``band_mulliken`` output strictly."""
+    mulliken_data = {}
     current_band = None
-    try:
-        with open(filename, 'r') as f:
-            lines = f.readlines()
-        # The output is line-oriented, so identify state headers before atom rows.
-        for line in lines:
+    orbital_count = None
+    with open(filename, "r") as file:
+        for line_number, line in enumerate(file, 1):
             parts = line.split()
-            if not parts: continue
-            if parts[0] == "State" and len(parts) == 2 and parts[1].isdigit():
-                current_band = int(parts[1])
-                mulliken_data[current_band] = {}
+            if not parts:
                 continue
-            if current_band is not None and parts[0].isdigit() and int(parts[0]) == current_band:
+            if parts[0] == "State" and len(parts) == 2:
                 try:
-                    atom_id = int(parts[3])
-                    total_val = float(parts[4])
-                    orb_vals = np.array([float(x) for x in parts[5:]])
-                    mulliken_data[current_band][atom_id] = {'total': total_val, 'orbitals': orb_vals}
-                except: continue
-    except FileNotFoundError: return None
+                    current_band = int(parts[1])
+                except ValueError as error:
+                    raise ValueError(f"Invalid Mulliken state at line {line_number}.") from error
+                if current_band <= 0:
+                    raise ValueError(f"Invalid Mulliken state at line {line_number}.")
+                mulliken_data.setdefault(current_band, {})
+                continue
+            if current_band is None or not parts[0].lstrip("+-").isdigit():
+                continue
+            try:
+                band = int(parts[0])
+                atom = int(parts[3])
+                total = float(parts[4])
+                orbitals = np.asarray([float(value) for value in parts[5:]], dtype=float)
+            except (IndexError, ValueError) as error:
+                raise ValueError(f"Invalid Mulliken row at line {line_number}.") from error
+            if band != current_band or atom <= 0:
+                raise ValueError(f"Inconsistent Mulliken row at line {line_number}.")
+            if orbitals.size == 0 or not np.isfinite(total) or not np.all(np.isfinite(orbitals)):
+                raise ValueError(f"Nonfinite or empty Mulliken row at line {line_number}.")
+            if orbital_count is None:
+                orbital_count = orbitals.size
+            elif orbitals.size != orbital_count:
+                raise ValueError(f"Inconsistent Mulliken orbital columns at line {line_number}.")
+            previous = mulliken_data[current_band].get(atom)
+            if previous is not None:
+                if (
+                    not np.isclose(total, previous["total"], rtol=0, atol=1e-10)
+                    or not np.allclose(orbitals, previous["orbitals"], rtol=0, atol=1e-10)
+                ):
+                    raise ValueError(f"Conflicting duplicate Mulliken row at line {line_number}.")
+            else:
+                mulliken_data[current_band][atom] = {"total": total, "orbitals": orbitals}
+    if not mulliken_data or any(not atoms for atoms in mulliken_data.values()):
+        raise ValueError(f"Mulliken file contains no complete states: {filename}")
+    atom_sets = {tuple(sorted(atoms)) for atoms in mulliken_data.values()}
+    if len(atom_sets) != 1:
+        raise ValueError(f"Mulliken atom sets differ between states: {filename}")
     return mulliken_data
 
 def parse_control_for_cubes(control_file="cube_snippet.in"):
@@ -86,14 +135,42 @@ def parse_control_for_cubes(control_file="cube_snippet.in"):
         raise ValueError("Cube snippet contains no eigenstate-density requests.")
     return requests
 
+def parse_mulliken_requests(filename):
+    """Extract unique ``(zero-based index, fractional coordinates)`` requests."""
+    requests = []
+    seen = set()
+    with open(filename, "r") as file:
+        for line_number, line in enumerate(file, 1):
+            parts = line.split("#", 1)[0].split()
+            if not parts:
+                continue
+            if parts[:2] != ["output", "band_mulliken"] or len(parts) != 11:
+                raise ValueError(f"Invalid Mulliken request at line {line_number}.")
+            labels = (parts[-2], parts[-1])
+            matches = [re.fullmatch(r"K_(\d+)", label) for label in labels]
+            if not all(matches) or labels[0] != labels[1]:
+                raise ValueError(f"Invalid Mulliken k-point label at line {line_number}.")
+            index = int(matches[0].group(1))
+            if index in seen:
+                raise ValueError(f"Duplicate Mulliken request at line {line_number}.")
+            try:
+                coordinates = tuple(float(value) for value in parts[2:8])
+                point_count = int(parts[8])
+            except ValueError as error:
+                raise ValueError(f"Invalid Mulliken request at line {line_number}.") from error
+            if (
+                not np.all(np.isfinite(coordinates))
+                or coordinates[:3] != coordinates[3:]
+                or point_count != 2
+            ):
+                raise ValueError(f"Invalid Mulliken point request at line {line_number}.")
+            seen.add(index)
+            requests.append((index, coordinates[:3]))
+    if not requests:
+        raise ValueError("Mulliken snippet contains no requests.")
+    return requests
+
+
 def parse_snippet_for_mapping(filename):
-    """Extract k-point labels from the generated Mulliken snippet."""
-    k_indices = []
-    try:
-        with open(filename, 'r') as f:
-            for line in f:
-                if line.strip().startswith("output band_mulliken"):
-                    match = re.search(r"K_(\d+)", line)
-                    if match: k_indices.append(int(match.group(1)))
-    except: return None
-    return k_indices
+    """Extract unique zero-based k-point labels from a Mulliken snippet."""
+    return [index for index, _ in parse_mulliken_requests(filename)]

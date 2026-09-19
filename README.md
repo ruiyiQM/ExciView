@@ -10,10 +10,11 @@ ExciView analyzes periodic Bethe--Salpeter Equation (BSE) excitations produced b
 
 *   **Efficient Binary I/O:** Reads specific eigenvectors directly from large ELSI binary files without loading the full matrix into memory.
 *   **Reciprocal Space Analysis:** Analyzes momentum distribution ($k$-weights) and identifies dominant orbital transitions (e.g., HOMO/LUMO character) across the Brillouin zone.
-*   **Optical Spectrum:** Parses `BSE_transition_dipole.dat` and produces Gaussian- or Lorentz-broadened $\epsilon_2$ spectra following the official tutorial and MgO production workflow.
+*   **Optical Spectrum:** Parses `BSE_transition_dipole.dat` and produces Gaussian- or Lorentz-broadened $\epsilon_2$ spectra following the documented FHI-aims workflow.
 *   **Real-Space Projection (Mulliken):** Performs decomposition analysis for particle (electron) and hole densities in systems with Periodic Boundary Conditions, including per-atom orbital angular momentum ($s, p, d, f$) breakdown.
 *   **Average Volumetric Density:** Generates `.cube` files from retained-weight-normalized incoherent sums, after validating every requested band/k-point mapping and cube grid.
-*   **Smart Thresholding:** Identifies dominant $k$-points/bands and generates compact FHI-aims input snippets.
+*   **Retained-Mass Selection:** Selects the fewest dominant contributions reaching an explicit probability-mass target and reports retained/omitted mass.
+*   **Reproducible Results:** Writes schema-versioned JSON+NPZ state, Mulliken, and density bundles; spectra remain portable CSV.
 
 ## Installation
 
@@ -41,9 +42,9 @@ Unsupported modes are not exposed by the public CLI. ExciView never reconstructs
 
 ## Input contract
 
-See the [complete periodic workflow and troubleshooting guide](docs/periodic-bse-workflow.md).
+See the [data contract](docs/data-contract.md) and [complete periodic workflow and troubleshooting guide](docs/periodic-bse-workflow.md).
 
-For periodic BSE, request `output bse_eigenvectors` in FHI-aims and keep `control.in`, `aims.out`, and the resulting `bse_eigenvector.csc` together. Run `exciview` and enter that directory; ExciView derives the full k-grid, active valence/conduction bands, cell volume, and BSE dimension and cross-checks them against the ELSI file. State indices are zero-based. The current metadata reader deliberately rejects shifted/irreducible grids, SOC, spin polarization, non-TDA runs, malformed CSC data, and non-unit exciton vectors.
+For periodic BSE, request `output bse_eigenvectors` in FHI-aims and keep `control.in`, `geometry.in`, `aims.out`, and the resulting `bse_eigenvector.csc` together. Run `exciview` and enter that directory; ExciView derives the full k-grid, active valence/conduction bands, cell volume, and BSE dimension and cross-checks them against the ELSI file. State indices are zero-based. The current metadata reader deliberately rejects shifted/irreducible grids, SOC, spin polarization, non-TDA runs, malformed CSC data, and non-unit exciton vectors.
 
 ```python
 from exciview.run import RunMetadata
@@ -57,6 +58,16 @@ epsilon2_x = lorentzian_absorption_spectrum(
     n_kpoints=run.nk, cell_volume_bohr3=run.cell_volume_bohr3,
 )
 ```
+
+## Exciton result bundle
+
+Export one validated state, including coefficients, weights, k-point/band marginals, dominant transitions, raw complex transition dipoles and `|S|²`:
+
+```sh
+exciview-report RUN_DIRECTORY 0 state-0 --retained-mass 0.99
+```
+
+This writes `state-0.npz` and atomically publishes `state-0.json` as the hash-linked commit record; existing results are protected unless `--force` is supplied. The available FHI-aims primary sources do not define enough units and normalization information to derive a unique dimensionless oscillator strength, so ExciView records it as unavailable rather than guessing.
 
 ## Spectrum CSV export
 
@@ -72,26 +83,26 @@ exciview-spectrum RUN_DIRECTORY spectrum.csv \
 
 ## Golden validation
 
-The repository stores only small versioned manifests; the real Si artifacts remain on Euler. Validate an exact artifact copy with:
+The repository includes an independently authored public contract fixture:
 
 ```sh
-exciview-validate RUN_DIRECTORY validation/si-777-1v1c.json
-exciview-validate RUN_DIRECTORY validation/si-777-1v1c-average-density.json --json
+exciview-validate examples/synthetic_periodic_fixture \
+  examples/synthetic_periodic_fixture/manifest.json --json
 ```
 
-The base manifest checks run metadata, file sizes and SHA-256 hashes, every ELSI CSC column, and every eigenvector norm. The average-density manifest additionally regenerates the request snippet, validates all 16 source cubes, rebuilds both averages in a temporary directory, and checks canonical density hashes, grids, request counts, and retained probability mass. JSON output is the versioned machine-readable validation result; schemas live in `validation/manifest-v1.schema.json` and `validation/result-v1.schema.json`.
+It is intentionally synthetic, not a physical benchmark. Real Si artifacts remain on Euler and are pinned by `validation/si-777-1v1c-average-density.json`. That manifest checks metadata, file hashes, every ELSI state norm, all 16 cubes, and all eight Mulliken files, then regenerates the average-density and atomic/orbital population hashes. JSON output follows `validation/result-v1.schema.json`.
 
 ## 📋 Workflow
 
 The `exciview` command operates via an interactive menu with three supported analysis pipelines:
 
 ### 1. Atomic Population Pipeline (Mulliken)
-*   **Phase 1 (Screening):** Scans the binary BSE file to identify dominant $k$-points ($W_k > \epsilon$) and generates a `mulliken_snippet.in` for FHI-aims.
-*   **Phase 2 (Analysis):** Maps the resulting FHI-aims `band_mulliken` outputs back to the BSE weights to compute the final spatial distribution and orbital character.
+*   **Phase 1 (Screening):** Selects the fewest $k$-points reaching the requested retained probability mass and generates `mulliken_snippet.in`.
+*   **Phase 2 (Analysis):** Strictly maps every requested `band_mulliken` output back to the BSE weights, computes retained-mass-normalized atom/orbital populations, and writes a JSON+NPZ result bundle.
 
 ### 2. Average Density Pipeline (Volumetric)
 *   **Phase 3 (Cube Generation):** Identifies significant hole/electron (k-point, band) pairs, records full, retained, and omitted probability mass, and generates a `cube_snippet.in` requesting `eigenstate_density`.
-*   **Phase 4 (Summation):** Requires exactly one nonzero `.cube` per snippet request, verifies active-space mapping and identical shape, origin, voxel vectors, cell/PBC, and atoms, then writes retained-weight-normalized `avg_hole_state_X.cube` and `avg_elec_state_X.cube`. Missing, duplicate, or inconsistent artifacts fail before either output is written.
+*   **Phase 4 (Summation):** Requires exactly one finite, nonnegative, nonzero `.cube` per snippet request, verifies active-space mapping and identical shape, origin, voxel vectors, cell/PBC, and atoms, then writes retained-weight-normalized `avg_hole_state_X.cube` and `avg_elec_state_X.cube`. Missing, duplicate, or inconsistent artifacts fail before either output is written.
 
 ### 3. Brillouin Zone & Band Analysis
 *   **Phase 5 (Statistics):** Performs a pure statistical analysis of the BSE eigenvector to report the dominant $k$-points and the dominant band transitions (e.g., HOMO-1 $\to$ LUMO) responsible for the excitation.
@@ -99,7 +110,7 @@ The `exciview` command operates via an interactive menu with three supported ana
 ## 🛠 Roadmap / To-Do
 
 - [x] **Volumetric Plotting:** Generate `.cube` files for average hole/electron density visualization.
-- [ ] **Conditional Density:** Calculate electron density distribution for a fixed hole position.
+- [ ] **Conditional Density:** Deferred until a validated complex-wavefunction phase and normalization contract is available.
 - [ ] **Molecular Analysis:** Support for finite systems (Molecules) covering LR-TDDFT, BSE, and full-frequency GW analysis.
 
 ## Release checks
@@ -119,6 +130,10 @@ PYTHONPATH=. python benchmarks/benchmark_pipeline.py
 ```
 
 The checked release measurement is `validation/performance-2026-09-18.json`; timings are descriptive rather than brittle CI pass/fail limits.
+
+## License
+
+ExciView and its independently authored synthetic fixture are distributed under the [BSD 3-Clause License](LICENSE), an OSI-approved license suitable for JOSS and aligned with ELSI's license. FHI-aims itself, species defaults, and generated FHI-aims artifacts remain governed by their own terms and are not relicensed or redistributed here.
 
 ## 📦 Requirements
 *   Python 3.9--3.12

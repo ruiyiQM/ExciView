@@ -31,13 +31,25 @@ exciview-spectrum RUN_DIRECTORY spectrum.csv \
 
 The CSV header records schema and software versions, all spectrum parameters, FHI-aims provenance, the k-point count and cell volume, and the transition-dipole SHA-256. Existing output is protected unless `--force` is supplied.
 
-## 3. Inspect an exciton
+## 3. Export an exciton result
 
-Run `exciview RUN_DIRECTORY`, enter a state index, and select option 5. The report lists the dominant k-points and band transitions. This step reads one ELSI CSC column rather than loading the full matrix.
+```sh
+exciview-report RUN_DIRECTORY STATE_INDEX state-result --retained-mass 0.99
+```
 
-## 4. Generate average-density requests
+This reads one ELSI CSC column and writes `state-result.json` plus `state-result.npz` containing complex coefficients, weights, k-point/band marginals, dominant transitions, energies, raw transition dipoles, `|S|²`, software versions and input hashes. The primary-source contract is insufficient to derive a unique dimensionless oscillator strength, so the JSON records it as unavailable.
 
-In the same session select option 3 and enter the per-(k,band) probability threshold as a percentage. ExciView writes `cube_snippet.in` and reports:
+The interactive option 5 prints a text view derived from the same structured statistics.
+
+## 4. Generate and analyze Mulliken requests
+
+Select interactive option 1 and enter a retained probability-mass percentage. ExciView selects the fewest k-points reaching that target and writes `mulliken_snippet.in`. Run those `band_mulliken` requests with a matching calculation, then select option 2 and provide the output pattern and starting sequence number.
+
+ExciView rejects missing/duplicate files, snippet-label/coordinate mismatches, mismatched file k-point headers, absent or overlapping active bands, inconsistent atoms/orbital columns, conflicting duplicate rows, nonfinite values, and failed population closure before output. Successful analysis writes `exciton_analysis_state_X.dat`, `mulliken_state_X.json`, and `mulliken_state_X.npz` with source hashes and retained/omitted mass.
+
+## 5. Generate average-density requests
+
+In the same session select option 3 and enter the retained probability-mass target as a percentage. ExciView writes `cube_snippet.in` and reports:
 
 - full probability mass;
 - retained probability mass;
@@ -47,22 +59,22 @@ Inspect the snippet. Append it to a control file with an explicit, scientificall
 
 Run FHI-aims with the same geometry, electronic settings, BSE active space, and quasiparticle input. Keep the resulting `control.in`, `aims.out`, ELSI file, snippet, and cubes together. If the BSE result changes, regenerate the snippet from the final ELSI file before summing.
 
-## 5. Build average electron and hole densities
+## 6. Build average electron and hole densities
 
-Run `exciview` on the final directory, load the same state, and choose option 4. Supply a Python format pattern with band first and k-point second, for example:
+Run `exciview` on the final directory, load the same state, and choose option 4. Supply the cube content unit explicitly (`bohr^-3` or `angstrom^-3`) and a Python format pattern with band first and k-point second, for example:
 
 ```text
 /path/to/run/cube_*_eigenstate_density_{:05d}_spin_1_k_point_{:04d}.cube
 ```
 
-Before either output is written, ExciView requires exactly one nonzero cube per request and identical shape, origin, voxel vectors, cell/PBC, atomic numbers, and positions. It writes:
+Before either output is written, ExciView requires exactly one finite, nonnegative, nonzero cube per request and identical shape, origin, voxel vectors, cell/PBC, atomic numbers, and positions. It writes:
 
-- `avg_hole_state_X.cube`;
-- `avg_elec_state_X.cube`.
+- `avg_hole_state_X.cube` and `avg_elec_state_X.cube`;
+- `average_density_state_X.json` and `average_density_state_X.npz`, including explicit units and density integrals.
 
 Each density is divided by its retained probability mass. It is an incoherent average of `|psi|^2`, not a conditional exciton density.
 
-## 6. Record a reproducible golden artifact
+## 7. Record a reproducible golden artifact
 
 Large run files should remain in controlled storage. Commit a small schema-versioned manifest containing exact FHI-aims commits, scientific parameters, file byte sizes and SHA-256 hashes, expected ELSI norms, and—when applicable—average-density grid/data hashes. Validate an exact artifact copy with:
 
@@ -70,7 +82,7 @@ Large run files should remain in controlled storage. Commit a small schema-versi
 exciview-validate RUN_DIRECTORY validation/MANIFEST.json --json
 ```
 
-The JSON result uses `schema_version: 1`. The repository's Si manifests are examples; the constructed quasiparticle scissor case validates data flow and normalization, not a published physical GW/BSE result.
+The JSON result uses `schema_version: 1`. `examples/synthetic_periodic_fixture/` is the public, independently authored contract fixture. The real Si manifest validates a private hash-pinned cube and Mulliken artifact; the constructed quasiparticle scissor case validates data flow and normalization, not a published physical GW/BSE result.
 
 ## Common failures
 
@@ -83,5 +95,5 @@ The JSON result uses `schema_version: 1`. The repository's Si manifests are exam
 | `Ambiguous cube mapping` | Tighten the glob or remove duplicate artifacts. |
 | `identically zero` | The cube is not a valid eigenstate density; rerun FHI-aims. |
 | `grid/atoms differ` | Regenerate all requested cubes with one explicit grid and structure. |
-| snippet/state/threshold mismatch | Do not reuse a snippet from another eigenvector, state, or threshold. |
+| snippet/state/retained-mass mismatch | Do not reuse a snippet from another eigenvector, state, or retained-mass target. |
 | Conditional density requested | Unsupported until a validated complex-wavefunction phase and normalization contract exists. |

@@ -17,9 +17,10 @@ from exciview.analysis.spectrum import (
     lorentzian_absorption_spectrum,
 )
 from exciview.analysis.volumetric import generate_cube_inputs
-from exciview.data import Exciton
+from exciview.data import Exciton, ExcitonState, KPoint
 from exciview.io.cube_tools import read_cube_grid
 from exciview.main import main
+from exciview.report_cli import main as report_main, write_exciton_report
 from exciview.run import RunMetadata
 from exciview.spectrum_cli import main as spectrum_main, write_spectrum_csv
 from exciview.validate import main as validation_main, validate_run
@@ -114,6 +115,17 @@ class RunMetadataTests(unittest.TestCase):
             self.assertEqual(metadata.k_grid, (2, 1, 1))
             self.assertEqual(metadata.k_points, ((0.0, 0.0, 0.0), (0.5, 0.0, 0.0)))
             self.assertEqual(metadata.k_weights, (0.5, 0.5))
+            self.assertEqual(
+                metadata.kpoint_records,
+                (
+                    KPoint(0, (0.0, 0.0, 0.0), 0.5),
+                    KPoint(1, (0.5, 0.0, 0.0), 0.5),
+                ),
+            )
+            state = ExcitonState.from_run(metadata, 0)
+            self.assertEqual(state.get_k_coords(1), (0.5, 0.0, 0.0))
+            self.assertEqual((state.v_start, state.c_start), (2, 3))
+            self.assertEqual(float(state.weights.sum()), 1.0)
             self.assertEqual(metadata.valence_bands, (2,))
             self.assertEqual(metadata.conduction_bands, (3,))
             self.assertEqual((metadata.nk, metadata.nv, metadata.nc, metadata.dimension), (2, 1, 1, 2))
@@ -128,6 +140,25 @@ class RunMetadataTests(unittest.TestCase):
             write_run(directory, AIMS_OUTPUT.replace("0.500000", "0.250000"))
             with self.assertRaisesRegex(ValueError, "k-point order"):
                 RunMetadata.from_directory(directory)
+
+            write_run(directory)
+            (Path(directory) / "geometry.in").unlink()
+            with self.assertRaises(FileNotFoundError):
+                RunMetadata.from_directory(directory)
+
+    def test_rejects_invalid_data_model_metadata(self):
+        with self.assertRaisesRegex(ValueError, "positive integers"):
+            ExcitonState(0, 2.0, 1, 1, (2, 1, 1))
+        with self.assertRaisesRegex(ValueError, "k-point metadata"):
+            ExcitonState(
+                0,
+                2,
+                1,
+                1,
+                (2, 1, 1),
+                (KPoint(1, (0.0, 0.0, 0.0), 0.5),
+                 KPoint(0, (0.5, 0.0, 0.0), 0.5)),
+            )
 
     def test_validates_golden_manifest_and_all_state_norms(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -145,6 +176,28 @@ class RunMetadataTests(unittest.TestCase):
             (Path(directory) / "geometry.in").write_text("atom 0 0 0 C \n")
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 validate_run(directory, manifest)
+
+    def test_rejects_incomplete_manifest_and_external_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            write_run(directory)
+            manifest_path = write_manifest(directory)
+            manifest = json.loads(manifest_path.read_text())
+            del manifest["metadata"]["k_grid"]
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "Missing required metadata"):
+                validate_run(directory, manifest_path)
+
+            write_manifest(directory)
+            outside = directory.parent / f"{directory.name}-external-geometry.in"
+            try:
+                outside.write_bytes((directory / "geometry.in").read_bytes())
+                (directory / "geometry.in").unlink()
+                (directory / "geometry.in").symlink_to(outside)
+                with self.assertRaisesRegex(ValueError, "outside the run directory"):
+                    validate_run(directory, manifest_path)
+            finally:
+                outside.unlink(missing_ok=True)
 
     def test_validates_average_density_golden_data_and_json_output(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -180,7 +233,8 @@ class RunMetadataTests(unittest.TestCase):
             _, _, origin, spacing = read_cube_grid(next(directory.glob("cube_*.cube")))
             manifest["average_density"] = {
                 "state_index": 0,
-                "threshold": 0.01,
+                "retained_mass": 0.01,
+                "density_unit": "angstrom^-3",
                 "snippet": snippet.name,
                 "cube_pattern": (
                     "cube_*_eigenstate_density_{:05d}_spin_1_k_point_{:04d}.cube"
@@ -204,6 +258,7 @@ class RunMetadataTests(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest))
 
             result = validate_run(directory, manifest_path)
+            self.assertEqual(result["average_density"]["density_unit"], "angstrom^-3")
             self.assertEqual(result["average_density"]["hole"]["request_count"], 1)
             output = io.StringIO()
             with redirect_stdout(output):
@@ -232,6 +287,16 @@ class RunMetadataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "average-density manifest field"):
                 validate_run(directory, manifest_path)
             del manifest["average_density"]["unexpected"]
+
+            density_unit = manifest["average_density"].pop("density_unit")
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "Missing required average-density"):
+                validate_run(directory, manifest_path)
+            manifest["average_density"]["density_unit"] = "electron_per_cell"
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "density_unit must be"):
+                validate_run(directory, manifest_path)
+            manifest["average_density"]["density_unit"] = density_unit
 
             manifest["average_density"]["expected"]["hole"]["data_sha256"] = "0" * 64
             manifest_path.write_text(json.dumps(manifest))
@@ -288,6 +353,47 @@ class RunMetadataTests(unittest.TestCase):
                             directory, output, broadening, 0.2, 1.0, 3.0,
                             step_eV=1.0, axis=axis,
                         )
+
+    def test_writes_versioned_exciton_json_npz_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            write_run(directory)
+            prefix = directory / "state-0"
+            result = write_exciton_report(directory, 0, prefix, 0.9)
+            document = json.loads(result["json"].read_text())
+            self.assertEqual(document["schema_version"], 1)
+            self.assertEqual(document["kind"], "periodic_bse_exciton")
+            self.assertEqual(document["selection"]["count"], 1)
+            self.assertEqual(document["selection"]["retained_mass"], 1.0)
+            self.assertEqual(document["state"]["excitation_energy_eV"], 2.0)
+            self.assertEqual(document["oscillator_strength"]["status"], "unavailable")
+            with np.load(result["npz"]) as arrays:
+                self.assertEqual(arrays["weights"].shape, (2, 1, 1))
+                np.testing.assert_allclose(arrays["k_weights"], [1.0, 0.0])
+                np.testing.assert_allclose(arrays["excitation_energies_eV"], [2.0, 3.0])
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                write_exciton_report(directory, 0, prefix, 0.9)
+
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(
+                    report_main([
+                        str(directory), "0", str(prefix),
+                        "--retained-mass", "0.9", "--force",
+                    ]),
+                    0,
+                )
+            self.assertIn("retained 1", output.getvalue())
+
+    def test_report_rejects_transition_dipole_state_count_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            for rows in (DIPOLES.splitlines()[:2], DIPOLES.splitlines() + DIPOLES.splitlines()[1:2]):
+                with self.subTest(state_rows=len(rows) - 1):
+                    write_run(directory)
+                    (directory / "BSE_transition_dipole.dat").write_text("\n".join(rows) + "\n")
+                    with self.assertRaisesRegex(ValueError, "state count.*BSE dimension"):
+                        write_exciton_report(directory, 0, directory / "state", 0.9)
 
     def test_spectrum_cli_exports_average_axis(self):
         with tempfile.TemporaryDirectory() as directory:

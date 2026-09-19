@@ -1,12 +1,16 @@
 """Generate cube requests and form weighted average electron/hole densities."""
 
 import glob
+import tempfile
 from pathlib import Path
 
 import numpy as np
+from ase.units import Bohr
 
+from exciview.analysis.reciprocal import select_probability_mass
 from exciview.io.aims_parser import parse_control_for_cubes
 from exciview.io.cube_tools import ASE_AVAILABLE, read_cube_grid, write_cube
+from exciview.results import _publish_files, sha256_file, write_result_bundle
 
 
 def _marginal_weights(exciton):
@@ -19,31 +23,40 @@ def _marginal_weights(exciton):
     return weights.sum(axis=2), weights.sum(axis=1)
 
 
-def generate_cube_inputs(exciton, threshold=0.01, filename="cube_snippet.in"):
-    """Generate eigenstate-density requests for significant hole/electron bands."""
-    if not np.isfinite(threshold) or threshold < 0 or threshold > 1:
-        raise ValueError("threshold must be between zero and one.")
-    hole_weights, electron_weights = _marginal_weights(exciton)
+def _active_band_ranges(exciton):
+    starts = (exciton.v_start, exciton.c_start)
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, np.integer))
+        or value <= 0
+        for value in starts
+    ):
+        raise ValueError("Hole and electron active-band starts must be positive integers.")
     hole_bands = set(range(exciton.v_start, exciton.v_start + exciton.nv))
     electron_bands = set(range(exciton.c_start, exciton.c_start + exciton.nc))
     if hole_bands & electron_bands:
         raise ValueError("Hole and electron active band ranges overlap.")
-    selected_hole = hole_weights >= threshold
-    selected_electron = electron_weights >= threshold
-    selected_hole &= hole_weights > 0
-    selected_electron &= electron_weights > 0
-    hole_full = float(hole_weights.sum())
-    electron_full = float(electron_weights.sum())
-    hole_mass = float(hole_weights[selected_hole].sum())
-    electron_mass = float(electron_weights[selected_electron].sum())
-    hole_omitted = hole_full - hole_mass
-    electron_omitted = electron_full - electron_mass
-    if hole_mass <= 0 or electron_mass <= 0:
-        raise ValueError("threshold selects no positive hole or electron weight.")
+    return hole_bands, electron_bands
+
+
+def generate_cube_inputs(exciton, retained_mass=0.99, filename="cube_snippet.in"):
+    """Request the fewest hole/electron cubes reaching a probability-mass target."""
+    hole_weights, electron_weights = _marginal_weights(exciton)
+    _active_band_ranges(exciton)
+    selected_hole, hole_report = select_probability_mass(hole_weights, retained_mass)
+    selected_electron, electron_report = select_probability_mass(
+        electron_weights, retained_mass
+    )
+    hole_full = hole_report["full_mass"]
+    electron_full = electron_report["full_mass"]
+    hole_mass = hole_report["retained_mass"]
+    electron_mass = electron_report["retained_mass"]
+    hole_omitted = hole_report["omitted_mass"]
+    electron_omitted = electron_report["omitted_mass"]
 
     with open(filename, "w") as f:
         f.write(f"# ExciView average-density cube requests | state {exciton.id}\n")
-        f.write(f"# threshold={threshold:.15g}\n")
+        f.write(f"# retained_mass_target={retained_mass:.15g}\n")
         f.write(f"# hole_full_weight={hole_full:.15g}\n")
         f.write(f"# hole_retained_weight={hole_mass:.15g}\n")
         f.write(f"# hole_omitted_weight={hole_omitted:.15g}\n")
@@ -65,6 +78,7 @@ def generate_cube_inputs(exciton, threshold=0.01, filename="cube_snippet.in"):
         f"electron={electron_mass:.6g}/{electron_omitted:.6g})"
     )
     return {
+        "retained_mass_target": float(retained_mass),
         "hole_full_weight": hole_full,
         "hole_retained_weight": hole_mass,
         "hole_omitted_weight": hole_omitted,
@@ -89,14 +103,41 @@ def _same_grid(reference, candidate):
 
 
 def sum_average_density(
-    exciton, pattern, control_file="cube_snippet.in", output_directory="."
+    exciton,
+    pattern,
+    control_file="cube_snippet.in",
+    output_directory=".",
+    bundle_prefix=None,
+    density_unit=None,
+    force=False,
 ):
     """Validate requested cubes and write retained-weight-normalized averages."""
     if not ASE_AVAILABLE:
         raise ImportError("ASE is required for cube operations.")
+    valid_density_units = ("bohr^-3", "angstrom^-3")
+    if density_unit is not None and density_unit not in valid_density_units:
+        raise ValueError("density_unit must be bohr^-3 or angstrom^-3.")
+    if bundle_prefix is not None and density_unit is None:
+        raise ValueError(
+            "density_unit must be explicitly set to bohr^-3 or angstrom^-3 for a bundle."
+        )
+    if bundle_prefix is not None and not force:
+        prefix = Path(bundle_prefix).expanduser().resolve()
+        if prefix.with_suffix(".json").exists() or prefix.with_suffix(".npz").exists():
+            raise ValueError(f"Result bundle already exists for prefix: {prefix}")
+    output_directory = Path(output_directory).expanduser().resolve()
+    output_paths = {
+        "hole": output_directory / f"avg_hole_state_{exciton.id}.cube",
+        "electron": output_directory / f"avg_elec_state_{exciton.id}.cube",
+    }
+    if not force:
+        existing = [str(path) for path in output_paths.values() if path.exists()]
+        if existing:
+            raise ValueError(f"Average-density output already exists: {existing}")
 
     requests = parse_control_for_cubes(control_file)
     hole_weights, electron_weights = _marginal_weights(exciton)
+    _active_band_ranges(exciton)
     hole_map = {
         (k + 1, exciton.v_start + v): float(hole_weights[k, v])
         for k in range(exciton.nk) for v in range(exciton.nv)
@@ -136,6 +177,8 @@ def sum_average_density(
             raise ValueError(f"Cube file {path} maps to both {used_files[path]} and {(kpoint, band)}.")
         used_files[path] = (kpoint, band)
         cube = read_cube_grid(path)
+        if np.any(cube[0] < 0):
+            raise ValueError(f"Cube density contains negative values: {path}.")
         if not np.any(cube[0]):
             raise ValueError(f"Cube density is identically zero: {path}.")
         if reference is None:
@@ -151,41 +194,103 @@ def sum_average_density(
         else:
             electron_sum += selected_electron[key] * cube[0]
 
-    _, ref_atoms, ref_origin, _ = reference
-
-    def write_average(total, selected, full_weight, label, output_stem):
+    _, ref_atoms, ref_origin, ref_spacing = reference
+    averages = {}
+    report = {
+        "source_files": tuple(sorted(used_files)),
+        "density_unit": density_unit,
+    }
+    for label, total, selected, full_weight in (
+        ("hole", hole_sum, selected_hole, float(hole_weights.sum())),
+        ("electron", electron_sum, selected_electron, float(electron_weights.sum())),
+    ):
         retained_weight = float(sum(selected.values()))
         omitted_weight = full_weight - retained_weight
         if (retained_weight <= 0 or retained_weight > full_weight + 1e-10 or
                 omitted_weight < -1e-10):
             raise ValueError(f"Invalid retained {label} weight: {retained_weight}.")
-        average = total / retained_weight
-        output = Path(output_directory) / f"avg_{output_stem}_state_{exciton.id}.cube"
-        comment = (
-            f"ExciView average {label} density; state={exciton.id}; "
-            f"retained_weight={retained_weight:.15g}; "
-            f"omitted_weight={omitted_weight:.15g}"
-        )
-        with output.open("w") as f:
-            write_cube(f, ref_atoms, data=average, origin=ref_origin, comment=comment)
-        return {
-            "output": output,
+        averages[label] = total / retained_weight
+        report[label] = {
+            "output": output_paths[label],
             "full_weight": full_weight,
             "retained_weight": retained_weight,
             "omitted_weight": omitted_weight,
             "request_count": len(selected),
         }
 
-    report = {
-        "source_files": tuple(sorted(used_files)),
-        "hole": write_average(
-            hole_sum, selected_hole, float(hole_weights.sum()), "hole", "hole"
-        ),
-        "electron": write_average(
-            electron_sum, selected_electron, float(electron_weights.sum()),
-            "electron", "elec"
-        ),
-    }
+    output_directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output_directory) as temporary_directory:
+        temporary_directory = Path(temporary_directory)
+        staged_cubes = []
+        for label in ("hole", "electron"):
+            temporary_output = temporary_directory / output_paths[label].name
+            comment = (
+                f"ExciView average {label} density; state={exciton.id}; "
+                f"retained_weight={report[label]['retained_weight']:.15g}; "
+                f"omitted_weight={report[label]['omitted_weight']:.15g}"
+            )
+            with temporary_output.open("w") as file:
+                write_cube(
+                    file, ref_atoms, data=averages[label], origin=ref_origin, comment=comment
+                )
+            staged_cubes.append((temporary_output, output_paths[label]))
+
+        if bundle_prefix is None:
+            _publish_files(staged_cubes, force=force)
+        else:
+            voxel_volume = abs(np.linalg.det(ref_spacing))
+            integration_volume = (
+                voxel_volume / Bohr**3 if density_unit == "bohr^-3" else voxel_volume
+            )
+            document = {
+                "schema_version": 1,
+                "kind": "periodic_bse_average_density",
+                "state_index": exciton.id,
+                "density_unit": density_unit,
+                "grid": {
+                    "shape": list(averages["hole"].shape),
+                    "origin_angstrom": ref_origin.tolist(),
+                    "spacing_angstrom": ref_spacing.tolist(),
+                    "voxel_volume_angstrom3": voxel_volume,
+                },
+                "weights": {
+                    label: {
+                        "full": report[label]["full_weight"],
+                        "retained": report[label]["retained_weight"],
+                        "omitted": report[label]["omitted_weight"],
+                        "request_count": report[label]["request_count"],
+                    }
+                    for label in ("hole", "electron")
+                },
+                "integrals": {
+                    label: float(averages[label].sum() * integration_volume)
+                    for label in ("hole", "electron")
+                },
+                "cube_files": [
+                    {
+                        "file": path.name,
+                        "sha256": sha256_file(path),
+                        "kpoint": used_files[path][0],
+                        "band": used_files[path][1],
+                    }
+                    for path in sorted(used_files)
+                ],
+            }
+            report["bundle"] = write_result_bundle(
+                bundle_prefix,
+                document,
+                {
+                    "hole_density": averages["hole"],
+                    "electron_density": averages["electron"],
+                    "origin_angstrom": ref_origin,
+                    "spacing_angstrom": ref_spacing,
+                    "cell_angstrom": np.asarray(ref_atoms.cell),
+                    "atomic_numbers": ref_atoms.numbers,
+                    "positions_angstrom": ref_atoms.positions,
+                },
+                force=force,
+                staged_files=staged_cubes,
+            )
     print(
         f"Saved {report['hole']['output']} and {report['electron']['output']} "
         f"(retained/omitted hole={report['hole']['retained_weight']:.6g}/"

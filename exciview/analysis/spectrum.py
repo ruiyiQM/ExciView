@@ -16,8 +16,20 @@ def _spectrum_inputs(energies_eV, dipoles, energy_grid_eV, width_eV, n_kpoints,
             energy_grid_eV.ndim != 1 or not np.all(np.isfinite(energies_eV)) or
             not np.all(np.isfinite(dipoles)) or not np.all(np.isfinite(energy_grid_eV))):
         raise ValueError("Invalid transition-dipole arrays.")
-    if np.any(energies_eV <= 0) or width_eV <= 0 or n_kpoints <= 0 or cell_volume_bohr3 <= 0:
-        raise ValueError("Energies, width, k-point count, and cell volume must be positive.")
+    if (
+        np.any(energies_eV <= 0)
+        or not np.isfinite(width_eV)
+        or width_eV <= 0
+        or isinstance(n_kpoints, bool)
+        or not isinstance(n_kpoints, (int, np.integer))
+        or n_kpoints <= 0
+        or not np.isfinite(cell_volume_bohr3)
+        or cell_volume_bohr3 <= 0
+    ):
+        raise ValueError(
+            "Energies, finite positive width/cell volume, and a positive integer "
+            "k-point count are required."
+        )
     if axis not in (None, 0, 1, 2):
         raise ValueError("axis must be None, 0, 1, or 2.")
     strengths = np.abs(dipoles)**2
@@ -64,7 +76,7 @@ def lorentzian_absorption_spectrum(
     cell_volume_bohr3,
     axis=0,
 ):
-    """Return Lorentz-broadened epsilon_2 used by the MgO production notebook."""
+    """Return Lorentz-broadened epsilon_2 for the documented FHI-aims workflow."""
     energies_eV, strengths, energy_grid_eV = _spectrum_inputs(
         energies_eV, dipoles, energy_grid_eV, width_eV, n_kpoints,
         cell_volume_bohr3, axis,

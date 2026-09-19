@@ -7,6 +7,7 @@ name = "exciview"
 version = "0.1.0"
 description = "BSE Wavefunction Analysis Tools for FHI-aims"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.9"
 authors = [
   { name="Ruiyi Zhou", email="ruiyi.zhou@phys.chem.ethz.ch" },
@@ -18,6 +19,7 @@ dependencies = [
 ]
 classifiers = [
   "Development Status :: 4 - Beta",
+  "License :: OSI Approved :: BSD License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
@@ -33,6 +35,7 @@ Repository = "https://github.com/ruiyiQM/ExciView"
 [project.scripts]
 exciview = "exciview.main:main"
 exciview-spectrum = "exciview.spectrum_cli:main"
+exciview-report = "exciview.report_cli:main"
 exciview-validate = "exciview.validate:main"
 
 [tool.setuptools.packages.find]

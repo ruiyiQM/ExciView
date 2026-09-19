@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Tuple
 
+from .data import KPoint
 from .io.aims_parser import parse_bse_transition_dipoles
 from .io.elsi import read_elsi_state
 
@@ -46,13 +47,22 @@ class RunMetadata:
     def dimension(self):
         return self.nk * self.nv * self.nc
 
+    @property
+    def kpoint_records(self):
+        """Return validated zero-based k-point records in ELSI row order."""
+        return tuple(
+            KPoint(index, coordinates, weight)
+            for index, (coordinates, weight) in enumerate(zip(self.k_points, self.k_weights))
+        )
+
     @classmethod
     def from_directory(cls, directory):
         directory = Path(directory).expanduser().resolve()
         control_file = directory / "control.in"
+        geometry_file = directory / "geometry.in"
         output_file = directory / "aims.out"
         eigenvector_file = directory / "bse_eigenvector.csc"
-        for path in (control_file, output_file, eigenvector_file):
+        for path in (control_file, geometry_file, output_file, eigenvector_file):
             if not path.is_file():
                 raise FileNotFoundError(path)
 
@@ -73,6 +83,8 @@ class RunMetadata:
             raise ValueError("Missing or invalid periodic BSE control keywords.") from error
         if len(k_grid) != 3 or any(value <= 0 for value in k_grid):
             raise ValueError("k_grid must contain three positive integers.")
+        if state_lower <= 0 or state_upper < state_lower:
+            raise ValueError("Active-state limits must be positive and ordered.")
         if bse_channel not in ("singlet", "triplet"):
             raise ValueError("bse_s_t must be singlet or triplet.")
 
@@ -92,6 +104,13 @@ class RunMetadata:
             raise ValueError("control.in and aims.out k_grid differ.")
         if (output["state_lower"], output["state_upper"]) != (state_lower, state_upper):
             raise ValueError("control.in and aims.out active spaces differ.")
+        if (
+            not math.isfinite(output["n_electrons"])
+            or output["n_electrons"] <= 0
+            or not math.isfinite(output["cell_volume"])
+            or output["cell_volume"] <= 0
+        ):
+            raise ValueError("Electron count and cell volume must be finite and positive.")
         if output["n_spin"] != 1:
             raise ValueError("Only spin-unpolarized periodic BSE runs are supported.")
         if not output["tda"]:

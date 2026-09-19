@@ -4,7 +4,7 @@ import argparse
 
 from exciview import __version__
 from exciview.analysis import mulliken, reciprocal, volumetric
-from exciview.data import Exciton
+from exciview.data import ExcitonState
 from exciview.run import RunMetadata
 
 
@@ -37,11 +37,8 @@ def main(argv=None):
         return print(f"[Error] State index must be in [0, {metadata.dimension - 1}].")
 
     # Load the selected state once; all menu actions reuse this in-memory object.
-    exciton = Exciton(s_idx, metadata.nk, metadata.nv, metadata.nc, metadata.k_grid)
-    exciton.v_start = metadata.valence_bands[0]
-    exciton.c_start = metadata.conduction_bands[0]
     try:
-        exciton.load_from_aims(metadata.eigenvector_file)
+        exciton = ExcitonState.from_run(metadata, s_idx)
     except (OSError, ValueError) as error:
         return print(f"[Error] {error}")
 
@@ -56,22 +53,37 @@ def main(argv=None):
         
         opt = input("Select: ").strip()
         
-        if opt == "0": break
-        elif opt == "1":
-            t = float(input("Thresh %: "))/100
-            mulliken.generate_mulliken_inputs(exciton, t)
-        elif opt == "2":
-            pat = input("Pattern: ")
-            off = int(input("Offset: "))
-            mulliken.analyze_mulliken_output(exciton, pat, off, "mulliken_snippet.in", exciton.v_start, exciton.c_start)
-        elif opt == "3":
-            t = float(input("Thresh %: "))/100
-            volumetric.generate_cube_inputs(exciton, t)
-        elif opt == "4":
-            pat = input("Pattern: ")
-            volumetric.sum_average_density(exciton, pat)
-        elif opt == "5":
-            reciprocal.analyze_bz_and_bands(exciton)
+        if opt == "0":
+            break
+        try:
+            if opt == "1":
+                retained = float(input("Retained probability mass %: ")) / 100
+                mulliken.generate_mulliken_inputs(exciton, retained)
+            elif opt == "2":
+                pat = input("Pattern: ")
+                off = int(input("Offset: "))
+                mulliken.analyze_mulliken_output(
+                    exciton, pat, off, "mulliken_snippet.in",
+                    bundle_prefix=f"mulliken_state_{exciton.id}",
+                )
+            elif opt == "3":
+                retained = float(input("Retained probability mass %: ")) / 100
+                volumetric.generate_cube_inputs(exciton, retained)
+            elif opt == "4":
+                pat = input("Pattern: ")
+                unit = input("Cube density unit [bohr^-3/angstrom^-3]: ").strip()
+                volumetric.sum_average_density(
+                    exciton,
+                    pat,
+                    bundle_prefix=f"average_density_state_{exciton.id}",
+                    density_unit=unit,
+                )
+            elif opt == "5":
+                reciprocal.analyze_bz_and_bands(exciton)
+            else:
+                print("[Error] Unknown menu option.")
+        except (FileNotFoundError, OSError, TypeError, ValueError) as error:
+            print(f"[Error] {error}")
 
 
 if __name__ == "__main__":
