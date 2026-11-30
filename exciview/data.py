@@ -187,6 +187,10 @@ class ExcitonState:
 
     def canonical_y_coefficients(self):
         """Return the canonical Full-BSE Y, or None for TDA."""
+        if self.coefficients_y is not None and self.amplitude_convention not in (
+            "pv_pc_conj", "pv_conj_pc"
+        ):
+            raise ValueError("Unknown exciton amplitude convention.")
         return self.coefficients_y
 
     def require_tda(self):

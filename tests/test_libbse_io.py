@@ -139,6 +139,65 @@ class LibBSEIOTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "aims producer tag"):
             LibBSERunMetadata.from_directory(self.run, 2, 3)
 
+    def test_import_five_and_ten_column_kpoint_records(self):
+        write_libbse_run(self.run, [[1, 0]])
+        bz = self.run / "aims" / "bz_sampling_out"
+        header = "1 1 2\n2 2\n"
+        rows = ("1 0.5 0 0 0", "2 0.5 0 0 0.5")
+        for suffixes in (("", ""), (" 0 0 0 1 1", " 0.304951 0.304951 -0.304951 2 2")):
+            with self.subTest(suffixes=suffixes):
+                bz.write_text(header + "".join(row + suffix + "\n"
+                                               for row, suffix in zip(rows, suffixes)))
+                metadata = LibBSERunMetadata.from_directory(self.run, 2, 3)
+                self.assertEqual(metadata.k_grid, (1, 1, 2))
+                np.testing.assert_array_equal(metadata.k_points, [[0, 0, 0], [0, 0, 0.5]])
+        bz.write_text(bz.read_text().replace("0.5 0 0 0.5", "0.5 0 0 nan"))
+        with self.assertRaisesRegex(ValueError, "Invalid k-point coverage/order"):
+            LibBSERunMetadata.from_directory(self.run, 2, 3)
+
+    def test_qp_data_directory_resolves_energy_qp(self):
+        write_libbse_run(self.run, [[1]])
+        gw = self.run / "gw"
+        gw.mkdir()
+        qp_file = (self.run / "energy_qp").rename(gw / "energy_qp")
+        control = self.run / "libbse.in"
+        text = control.read_text().replace("qp_data energy_qp", "qp_data gw!GW data")
+        for mode in ("energy_qp", "auto"):
+            with self.subTest(mode=mode):
+                control.write_text(text + f"qp_format {mode}\n")
+                metadata = LibBSERunMetadata.from_directory(self.run, 2, 3)
+                self.assertIn(qp_file.resolve(), metadata.source_files)
+                with self.assertRaisesRegex(ValueError, "occupied bands"):
+                    LibBSERunMetadata.from_directory(self.run, 3, 4)
+
+    def test_auto_qp_validates_explicit_and_default_paths(self):
+        write_libbse_run(self.run, [[1]])
+        control = self.run / "libbse.in"
+        explicit = control.read_text() + "qp_format auto\n"
+        control.write_text(explicit)
+        with self.assertRaisesRegex(ValueError, "occupied bands"):
+            LibBSERunMetadata.from_directory(self.run, 3, 4)
+
+        control.write_text(explicit.replace("qp_data energy_qp\n", ""))
+        qp_file = (self.run / "energy_qp").rename(self.run / "aims" / "energy_qp")
+        metadata = LibBSERunMetadata.from_directory(self.run, 2, 3)
+        self.assertIn(qp_file.resolve(), metadata.source_files)
+        with self.assertRaisesRegex(ValueError, "occupied bands"):
+            LibBSERunMetadata.from_directory(self.run, 3, 4)
+
+        qp_file.unlink()
+        LibBSERunMetadata.from_directory(self.run, 2, 3)
+        control.write_text(explicit)
+        with self.assertRaises(FileNotFoundError):
+            LibBSERunMetadata.from_directory(self.run, 2, 3)
+
+    def test_headerless_energy_qp_fails(self):
+        write_libbse_run(self.run, [[1]])
+        qp_file = self.run / "energy_qp"
+        qp_file.write_text("2 1 0.1 0.1\n3 0 0.2 0.2\n")
+        with self.assertRaisesRegex(ValueError, "Missing K_point blocks"):
+            LibBSERunMetadata.from_directory(self.run, 2, 3)
+
     def test_missing_ranks_and_extra_amplitudes_fail(self):
         directory = write_libbse_run(self.run, [[1, 0, 0]])
         file = directory / "Excitation_Amplitude_singlet_1.dat"
@@ -188,6 +247,9 @@ class LibBSEIOTests(unittest.TestCase):
         imported = ExcitonState.from_npz(output, 0)
         np.testing.assert_array_equal(imported.canonical_x_coefficients(), state.coefficients)
         np.testing.assert_array_equal(imported.canonical_y_coefficients(), state.coefficients_y)
+        with patch.object(imported, "amplitude_convention", None):
+            with self.assertRaisesRegex(ValueError, "Unknown exciton amplitude convention"):
+                imported.canonical_y_coefficients()
         for action, args in (
             (mulliken.generate_mulliken_inputs, ()),
             (mulliken.analyze_mulliken_output, ("missing", 0, "missing")),
@@ -246,13 +308,15 @@ class LibBSEIOTests(unittest.TestCase):
         ):
             with self.subTest(fields=sorted(provenance_fields)):
                 np.savez(path, coefficients=np.array([[[[1j]]]]), kmesh=[1, 1, 1],
-                         kpoints=[[0., 0., 0.]], v_start=2, c_start=3, energies_ry=[0.5],
+                         kpoints=np.zeros((1, 3), dtype=np.float32),
+                         v_start=2, c_start=3, energies_ry=[0.5],
                          source="LibBSE TDA", wavefunction_gauge="auto", **provenance_fields)
                 state = ExcitonState.from_npz(path, 0)
                 self.assertEqual(state.provenance, {source: digest})
                 self.assertEqual(state.wavefunction_gauge, "unknown")
                 self.assertEqual(state.bse_approximation, "tda")
                 self.assertEqual(state.canonical_x_coefficients().item(), 1j)
+                self.assertIs(type(state.get_k_coords(0)[0]), float)
 
     def test_mulliken_conversion_and_run_summary(self):
         write_libbse_run(self.run, [[1]])

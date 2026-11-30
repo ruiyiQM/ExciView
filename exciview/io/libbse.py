@@ -81,7 +81,7 @@ class LibBSERunMetadata:
 
     @property
     def kpoint_records(self):
-        return tuple(KPoint(i, tuple(point), 1 / self.nk)
+        return tuple(KPoint(i, tuple(float(c) for c in point), 1 / self.nk)
                      for i, point in enumerate(self.k_points))
 
     def to_run_summary(self):
@@ -127,8 +127,12 @@ class LibBSERunMetadata:
         if gauge == "auto":
             gauge = "native" if input_format == "fhi_aims" else "first_k"
 
-        if params.get("qp_format", "energy_qp").lower() == "energy_qp" and "qp_data" in params:
-            qp_file = run / params["qp_data"]
+        qp_format = params.get("qp_format", "auto").lower()
+        qp_path = run / params["qp_data"] if "qp_data" in params else data_dir
+        if qp_format == "energy_qp" or (
+            qp_format == "auto" and ("qp_data" in params or (qp_path / "energy_qp").is_file())
+        ):
+            qp_file = qp_path / "energy_qp" if qp_path.is_dir() else qp_path
             _check_occupied_bands(qp_file, c_start)
             sources.append(qp_file)
 
@@ -160,7 +164,7 @@ class LibBSERunMetadata:
 def _read_parameters(path):
     params = {}
     for line in path.read_text().splitlines():
-        words = line.split("#", 1)[0].replace("=", " ").split()
+        words = line.split("#", 1)[0].split("!", 1)[0].replace("=", " ").split()
         if len(words) >= 2:
             params[words[0].lower()] = words[1]
     return params
@@ -189,6 +193,8 @@ def basis_identifies_aims(input_dir):
 
 def _check_occupied_bands(path, c_start):
     blocks = path.read_text().split("K_point")[1:]
+    if not blocks:
+        raise ValueError("Missing K_point blocks in energy_qp.")
     for block in blocks:
         rows = [line.split() for line in block.splitlines()[1:]]
         occupied = [int(row[0]) for row in rows
@@ -207,12 +213,13 @@ def _read_k_grid(path):
         if nk <= 0 or math.prod(mesh) != nk:
             raise ValueError("Expected a complete regular k grid.")
         records = np.loadtxt(islice(stream, nk), ndmin=2)
-    if (records.shape != (nk, 5)
+    if (records.shape[0] != nk or records.shape[1] < 5
+            or not np.isfinite(records[:, :5]).all()
             or not np.array_equal(records[:, 0], np.arange(1, nk + 1))):
         raise ValueError("Invalid k-point coverage/order in bz_sampling_out.")
     if not np.allclose(records[:, 1], 1 / nk, atol=1e-10, rtol=0):
         raise ValueError("Expected uniform k-point weights in bz_sampling_out.")
-    return mesh, records[:, 2:]
+    return mesh, records[:, 2:5]
 
 
 def _rank_files(directory, label):
