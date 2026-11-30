@@ -1,13 +1,10 @@
 # Examples
 
-These are human-facing, independently authored **synthetic MgO** examples:
+Each independently authored synthetic example runs offline and includes expected outputs.
 
-- [`mulliken/`](mulliken/) — retained-weight atomic and orbital populations.
-- [`average_density/`](average_density/) — weighted average hole/electron cubes with visible spatial structure.
-
-Both examples are runnable and include expected outputs. They exercise ExciView's
-workflow and validation contracts, but they are **not FHI-aims output and not
-physical MgO benchmarks**.
+- [`mulliken/`](mulliken/) shows retained-weight atomic and orbital populations in MgO.
+- [`average_density/`](average_density/) shows incoherent average hole and electron cubes in MgO.
+- [`conditional_density/`](conditional_density/) shows electron localization near a fixed hole in rock-salt LiF.
 
 The tiny machine-only format fixture lives under
 [`tests/fixtures/synthetic_periodic/`](../tests/fixtures/synthetic_periodic/).

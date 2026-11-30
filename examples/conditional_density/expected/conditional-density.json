@@ -1,0 +1,50 @@
+{
+  "amplitude_convention": "pv_pc_conj",
+  "arrays": {
+    "file": "conditional-density.npz",
+    "keys": [
+      "atom_numbers",
+      "atom_positions_angstrom",
+      "cell_angstrom",
+      "density",
+      "fixed_orbital_values",
+      "fixed_position_angstrom",
+      "kpoints",
+      "origin_angstrom"
+    ],
+    "sha256": "c662df686fe266c5d68cced7d68682cf78ab80c39448965248ec581dc5a0b2f4"
+  },
+  "bse_approximation": "tda",
+  "cell_average_integral_angstrom_inv3": 0.2444583320422594,
+  "cube_density_unit": "bohr^-3",
+  "descriptors": {
+    "centroid_shift_angstrom": [
+      1.258961340468781,
+      -0.4760079603903665,
+      -2.0408981578848437e-09
+    ],
+    "inverse_participation_volume_angstrom3": 2.3511380461031455,
+    "mean_distance_angstrom": 1.7125144595173025,
+    "rms_radius_angstrom": 1.7413118432310788
+  },
+  "fix_particle": "hole",
+  "input_cube_unit": "angstrom^-3/2",
+  "kind": "periodic_bse_conditional_density",
+  "node_relative_weight": 9.794134284899798,
+  "normalized_integral": 1.0,
+  "npz_density_unit": "angstrom^-3",
+  "parseval_relative_error": 1.4838476379028964e-15,
+  "provenance": {
+    "libbse.d/Excitation_Amplitude_singlet_0.dat": "3c87e2e3e1d98742a50d55b468d57ad4c61f3d204a433656ccff9f10c68c999f",
+    "libbse.d/Excitation_Energy_singlet.dat": "029af33735c442f75ac3cf93d0d4360126fcf2f006ff514921da8711a1205df6",
+    "libbse.in": "f655a8c177297352215e57ddd467d0541f49b19586698ba3e6f121469bc9c101",
+    "producer/band_out": "1ea0b6b5731649ea230482e74c9c740a2a71dec5440569a61b43b9de1caaf7c0",
+    "producer/basis_out": "28df9431098f2352c3aec3bfe84214e6f4fed28dab7e7124f9508ecf84597fea",
+    "producer/bz_sampling_out": "85a4e566ea1fc3936f273be16bcfac1d5908b98bb426c201c3da0c8b73cd94cb"
+  },
+  "raw_integral_angstrom_inv3": 2.3942577310845117,
+  "schema_version": 1,
+  "source_kind": "libbse",
+  "state": 0,
+  "wavefunction_gauge": "native"
+}

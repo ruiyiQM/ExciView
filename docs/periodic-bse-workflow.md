@@ -1,6 +1,6 @@
 # Periodic FHI-aims BSE workflow
 
-This is the supported end-to-end ExciView workflow. It applies only to spin-unpolarized TDA BSE on a full, unshifted regular k-grid.
+The native FHI-aims workflow uses spin-unpolarized TDA BSE on a full, unshifted regular k-grid. For conditional density, ExciView also accepts LibBSE TDA and Full-BSE runs.
 
 ## 1. Prepare one complete run directory
 
@@ -74,7 +74,47 @@ Before either output is written, ExciView requires exactly one finite, nonnegati
 
 Each density is divided by its retained probability mass. It is an incoherent average of `|psi|^2`, not a conditional exciton density.
 
-## 7. Record a reproducible golden artifact
+## 7. Compute a conditional density
+
+Prepare scalar Bloch orbital cube requests using the same bands and k points
+as the exciton source. This example selects one occupied band and one virtual
+band in LiF.
+
+```sh
+exciview-conditional prepare --geometry geometry.in --kmesh 2 2 1 \
+  --nv 1 --nc 1 --v-start 6 --c-start 7 --grid 24 24 24
+```
+
+Append `cube_cond_snippet.in` to the matching FHI-aims control file. The
+snippet uses the primitive lattice to set voxel vectors and includes
+`force_complex_eigenvectors .true.` for small periodic meshes. Pass
+`--charge` for a charged closed-shell system. The optional `--origin`
+sets the first voxel in Å. By default the snippet also requests independent
+`eigenstate_density` and translated orbital cubes for validation.
+
+Use `output librpa version:1` for LibBSE inputs from the supported FHI-aims
+producer. In LibBSE set `wavefunction_gauge native` and
+`bse_use_fine_kgrid 0`. Keep the FHI-aims orbitals in their native gauge and
+match the cubes to the same calculation. Choose `--cube-unit bohr^-3/2`
+when FHI-aims was run with `cube_content_unit bohr`.
+
+```sh
+exciview-conditional validate RUN_DIRECTORY --orbitals ORBITAL_DIRECTORY --json
+exciview-conditional run --source RUN_DIRECTORY --orbitals ORBITAL_DIRECTORY \
+  --state 0 --fix hole --atom 2 --offset 0.28 0 0 \
+  --output-prefix conditional --write-cube --crop-cells 1 1 1
+```
+
+The validator compares the orbital density and translated Bloch phases.
+LibBSE/LibRPA validation also records SHA-256 hashes of the KS eigenvector
+files. Use `--fix electron` for conditional hole density or
+`--position X Y Z` for a fixed Cartesian position in Å. Use
+`--bse-mode full` for a LibBSE Full-BSE directory. For a portable LibBSE NPZ,
+`--source-root` points to the relocated root of the hashed input paths.
+The JSON and NPZ describe the full BvK density. `--write-cube` defaults
+to bohr⁻³ and `--crop-cells` shows only the requested region.
+
+## 8. Record a reproducible golden artifact
 
 Large run files should remain in controlled storage. Commit a small schema-versioned manifest containing exact FHI-aims commits, scientific parameters, file byte sizes and SHA-256 hashes, expected ELSI norms, and—when applicable—average-density grid/data hashes. Validate an exact artifact copy with:
 
@@ -82,18 +122,21 @@ Large run files should remain in controlled storage. Commit a small schema-versi
 exciview-validate RUN_DIRECTORY validation/MANIFEST.json --json
 ```
 
-The JSON result uses `schema_version: 1`. `tests/fixtures/synthetic_periodic/` is the machine-only contract fixture. Human-facing, independently authored synthetic MgO workflows live in `examples/mulliken/` and `examples/average_density/`; their expected outputs demonstrate population analysis and visible spatially varying average densities, but are not physical benchmark data. The real Si manifest validates a private hash-pinned cube and Mulliken artifact; the constructed quasiparticle scissor case validates data flow and normalization, not a published physical GW/BSE result.
+The JSON result uses schema version 1. The machine-only contract fixture is in
+`tests/fixtures/synthetic_periodic/`. The runnable examples cover synthetic MgO
+Mulliken populations, synthetic MgO average densities, and synthetic LiF
+conditional electron density. [Examples](../examples/)
 
 ## Common failures
 
 | Message or symptom | Meaning and action |
 | --- | --- |
 | `Incomplete FHI-aims run` | Use a normally completed run; do not mix partial outputs. |
-| k-point order/grid error | Shifted, irreducible, reordered, or inconsistent grids are unsupported. |
+| k-point order/grid error | Check mesh completeness and Γ centering. Report, spectrum, and average-density workflows use the native z-fastest order. |
 | ELSI dimension or normalization error | The binary does not belong to the detected active space/run, or the exporter is invalid. |
 | `Missing cube` | Generate the exact `(band, k-point)` request from the snippet. |
 | `Ambiguous cube mapping` | Tighten the glob or remove duplicate artifacts. |
 | `identically zero` | The cube is not a valid eigenstate density; rerun FHI-aims. |
 | `grid/atoms differ` | Regenerate all requested cubes with one explicit grid and structure. |
 | snippet/state/retained-mass mismatch | Do not reuse a snippet from another eigenvector, state, or retained-mass target. |
-| Conditional density requested | Unsupported until a validated complex-wavefunction phase and normalization contract exists. |
+| Fixed position has negligible orbital weight | Move `--position` or use `--atom INDEX --offset DX DY DZ` to sample away from the node. |

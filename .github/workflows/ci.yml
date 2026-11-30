@@ -25,7 +25,7 @@ jobs:
         run: |
           exciview-validate tests/fixtures/synthetic_periodic tests/fixtures/synthetic_periodic/manifest.json --json | python -m json.tool
           exciview-report tests/fixtures/synthetic_periodic 0 /tmp/exciview-state-0 --retained-mass 1
-      - name: Human-facing MgO examples
+      - name: Synthetic MgO and LiF examples
         run: |
           rm -rf /tmp/exciview-mgo-mulliken /tmp/exciview-mgo-density
           python examples/mulliken/run.py /tmp/exciview-mgo-mulliken
@@ -35,6 +35,8 @@ jobs:
           cmp examples/average_density/expected/avg_elec_state_0.cube /tmp/exciview-mgo-density/avg_elec_state_0.cube
           exciview-validate examples/mulliken/input examples/mulliken/input/manifest.json --json | python -m json.tool
           exciview-validate examples/average_density/input examples/average_density/input/manifest.json --json | python -m json.tool
+          exciview-conditional validate examples/conditional_density/input --json | python -m json.tool
+          python -m unittest discover -s tests -p 'test_examples.py' -v
       - run: python -m pip wheel . --no-deps --wheel-dir dist
       - name: Performance benchmark smoke test
         if: matrix.python-version == '3.12'
@@ -45,4 +47,5 @@ jobs:
           exciview --version
           exciview-spectrum --help
           exciview-report --help
+          exciview-conditional --help
           exciview-validate --help

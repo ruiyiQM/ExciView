@@ -4,7 +4,7 @@
 
 **Implemented by:** Ruiyi Zhou (ETH Zurich) ruiyi.zhou@phys.chem.ethz.ch
 
-ExciView analyzes periodic Bethe--Salpeter Equation (BSE) excitations produced by **FHI-aims**. It connects reciprocal-space eigenvector weights with atomic projections, optical spectra, and incoherent average electron/hole densities.
+ExciView analyzes Bethe–Salpeter equation (BSE) excitations from FHI-aims and LibBSE. It connects reciprocal-space exciton amplitudes with atomic projections, optical spectra, and average or conditional electron and hole densities.
 
 ## 🚀 Key Features
 
@@ -13,6 +13,7 @@ ExciView analyzes periodic Bethe--Salpeter Equation (BSE) excitations produced b
 *   **Optical Spectrum:** Parses `BSE_transition_dipole.dat` and produces Gaussian- or Lorentz-broadened $\epsilon_2$ spectra following the documented FHI-aims workflow.
 *   **Real-Space Projection (Mulliken):** Performs decomposition analysis for particle (electron) and hole densities in systems with Periodic Boundary Conditions, including per-atom orbital angular momentum ($s, p, d, f$) breakdown.
 *   **Average Volumetric Density:** Generates `.cube` files from retained-weight-normalized incoherent sums, after validating every requested band/k-point mapping and cube grid.
+*   **Conditional Probability Density:** Reconstructs the coherent electron or hole density with the other particle fixed. Supports TDA and LibBSE Full-BSE amplitudes.
 *   **Retained-Mass Selection:** Selects the fewest dominant contributions reaching an explicit probability-mass target and reports retained/omitted mass.
 *   **Reproducible Results:** Writes schema-versioned JSON+NPZ state, Mulliken, and density bundles; spectra remain portable CSV.
 
@@ -34,11 +35,9 @@ exciview --version
 | Reciprocal/band statistics and Mulliken projection | Supported |
 | Gaussian/Lorentzian optical spectra from `BSE_transition_dipole.dat` | Supported |
 | Incoherent average electron/hole `eigenstate_density` cubes | Supported |
-| Shifted or irreducible grids, SOC, spin polarization, non-TDA BSE | Rejected |
-| Periodic conditional density from coherent complex wavefunctions | Not supported; phase/normalization contract pending |
-| Molecular LR-TDDFT, BSE, or GW analysis | Not supported |
-
-Unsupported modes are not exposed by the public CLI. ExciView never reconstructs a coherent conditional density from phase-free `eigenstate_density = |psi|^2` cubes.
+| Coherent conditional density from scalar orbital cubes and native-gauge amplitudes | Periodic TDA, LibBSE Full-BSE, and molecular Γ-only |
+| Shifted or irreducible grids, SOC, spin polarization | Rejected |
+| Molecular LR-TDDFT and GW analysis | Unsupported |
 
 ## Input contract
 
@@ -83,14 +82,15 @@ exciview-spectrum RUN_DIRECTORY spectrum.csv \
 
 ## Examples and golden validation
 
-Two independently authored synthetic MgO examples are runnable and include expected outputs:
+Three independently authored examples run offline and include expected outputs.
 
 ```sh
 python examples/mulliken/run.py /tmp/exciview-mgo-mulliken
 python examples/average_density/run.py /tmp/exciview-mgo-density
+python examples/conditional_density/run.py /tmp/exciview-lif
 ```
 
-The average-density example contains spatially varying 24³ hole/electron cubes suitable for visualization; see [`examples/average_density/README.md`](examples/average_density/README.md) for a recommended isovalue. These examples test workflow behavior and are neither FHI-aims output nor physical MgO benchmarks.
+The MgO average-density example contains spatially varying 24³ hole and electron cubes. The LiF example fixes a hole near fluorine and visualizes a localized electron density. Both example READMEs document isovalues. [Average density](examples/average_density/) · [Conditional density](examples/conditional_density/)
 
 The tiny machine-only format fixture lives under `tests/fixtures`:
 
@@ -103,7 +103,7 @@ Real Si artifacts remain on Euler and are pinned by `validation/si-777-1v1c-aver
 
 ## 📋 Workflow
 
-The `exciview` command operates via an interactive menu with three supported analysis pipelines:
+The `exciview` command exposes four analysis workflows.
 
 ### 1. Atomic Population Pipeline (Mulliken)
 *   **Phase 1 (Screening):** Selects the fewest $k$-points reaching the requested retained probability mass and generates `mulliken_snippet.in`.
@@ -116,11 +116,29 @@ The `exciview` command operates via an interactive menu with three supported ana
 ### 3. Brillouin Zone & Band Analysis
 *   **Phase 5 (Statistics):** Performs a pure statistical analysis of the BSE eigenvector to report the dominant $k$-points and the dominant band transitions (e.g., HOMO-1 $\to$ LUMO) responsible for the excitation.
 
+### 4. Conditional density
+
+Menus 6 and 7 prepare scalar orbital cube requests and compute a conditional
+density. The `exciview-conditional` CLI provides the same workflow through
+`prepare`, `validate`, and `run`.
+
+```sh
+exciview-conditional run --source RUN_DIRECTORY_OR_NPZ --orbitals CUBE_DIRECTORY \
+  --state 0 --fix hole --atom 2 --offset 0.28 0 0 \
+  --output-prefix state-0-conditional --write-cube --crop-cells 1 1 1
+```
+
+Use `--position X Y Z` to fix a Cartesian position in Å. The JSON reports the
+normalization, nodal weight, Parseval error, and exciton size descriptors. The
+NPZ density is in Å⁻³, and the optional Gaussian cube defaults to bohr⁻³.
+The coherent contraction uses LibBSE `pv_pc_conj` directly and conjugates native
+FHI-aims ELSI `pv_conj_pc` X coefficients. [Conditional workflow](docs/periodic-bse-workflow.md#7-compute-a-conditional-density)
+
 ## 🛠 Roadmap / To-Do
 
 - [x] **Volumetric Plotting:** Generate `.cube` files for average hole/electron density visualization.
-- [ ] **Conditional Density:** Deferred until a validated complex-wavefunction phase and normalization contract is available.
-- [ ] **Molecular Analysis:** Support for finite systems (Molecules) covering LR-TDDFT, BSE, and full-frequency GW analysis.
+- [x] **Conditional Density:** Coherent fixed-hole and fixed-electron probability, including LibBSE Full-BSE.
+- [ ] **Molecular Analysis:** Extend support to LR-TDDFT and full-frequency GW.
 
 ## Release checks
 
@@ -148,7 +166,7 @@ ExciView and its independently authored synthetic fixture are distributed under 
 *   Python 3.9--3.12
 *   NumPy
 *   SciPy
-*   **ASE (Atomic Simulation Environment)** (Required for Cube file operations)
+*   **ASE (Atomic Simulation Environment)** for average-density cube operations
 
 ## ✉️ Contact
 For questions or issues, please contact **Ruiyi Zhou** (ruiyi.zhou@phys.chem.ethz.ch) at ETH Zurich.

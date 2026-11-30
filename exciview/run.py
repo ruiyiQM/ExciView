@@ -66,7 +66,7 @@ class RunMetadata:
         }
 
     @classmethod
-    def from_directory(cls, directory):
+    def from_directory(cls, directory, *, allow_kpoint_reordering=False):
         directory = Path(directory).expanduser().resolve()
         control_file = directory / "control.in"
         geometry_file = directory / "geometry.in"
@@ -143,7 +143,11 @@ class RunMetadata:
             for iy in range(k_grid[1])
             for iz in range(k_grid[2])
         )
-        if any(
+        if allow_kpoint_reordering:
+            from .analysis.conditional import canonical_kpoints
+
+            canonical_kpoints(k_points, k_grid)
+        elif any(
             any(abs(actual - expected) > 5e-6 for actual, expected in zip(point, expected))
             for point, expected in zip(k_points, expected_points)
         ):

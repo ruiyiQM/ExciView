@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from exciview import __version__
-from exciview.analysis import mulliken, reciprocal, volumetric
+from exciview.analysis import conditional, mulliken, reciprocal, volumetric
 from exciview.data import ExcitonState
 from exciview.run import RunMetadata
 
@@ -18,10 +18,41 @@ def _print_run_summary(metadata):
     )
 
 
+def _conditional_inputs(exciton):
+    default = exciton.run_metadata.directory / "geometry.in"
+    geometry = input(f"Geometry [{default}]: ").strip() or default
+    grid = tuple(map(int, input("Cube grid [24 24 24]: ").split() or (24, 24, 24)))
+    charge = float(input("Cell charge [0]: ").strip() or 0)
+    path = conditional.prepare_conditional_cube_inputs(
+        geometry, exciton.nk_grid, exciton.nv, exciton.nc, exciton.v_start,
+        exciton.c_start, grid=grid, charge=charge,
+    )
+    print(f"Wrote {path}.")
+
+
+def _conditional_density(exciton):
+    default = exciton.run_metadata.directory
+    orbitals = input(f"Orbital cube directory [{default}]: ").strip() or default
+    particle = input("Fixed particle [hole/electron, default hole]: ").strip() or "hole"
+    position = input("Fixed position X Y Z in Å or one-based atom index: ").split()
+    if len(position) == 1:
+        offset = input("Cartesian offset DX DY DZ in Å [0 0 0]: ").split()
+        fixed = dict(atom_index=int(position[0]), offset=tuple(map(float, offset)) if offset else None)
+    else:
+        fixed = dict(position=tuple(map(float, position)))
+    prefix = input(f"Output prefix [conditional_density_state_{exciton.id}]: ").strip()
+    cube = input("Write a cube [y/N]: ").strip().lower() in ("y", "yes")
+    result = conditional.compute_conditional_density(
+        exciton, orbitals, fix_particle=particle, **fixed,
+        output_prefix=prefix or f"conditional_density_state_{exciton.id}", write_cube=cube,
+    )
+    print(f"Wrote {result['json']} and {result['npz']}.")
+
+
 def main(argv=None):
     """Collect calculation metadata, load an exciton, and run the selected analysis."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims run or LibBSE NPZ")
+    parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims/LibBSE run or LibBSE NPZ")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
 
@@ -29,12 +60,14 @@ def main(argv=None):
     print("          ExciView: BSE Analysis Toolkit          ")
     print("==================================================")
 
-    source = Path(args.run_directory or input("FHI-aims run or LibBSE NPZ [.]: ").strip() or ".")
+    source = Path(args.run_directory or input("FHI-aims/LibBSE run or LibBSE NPZ [.]: ").strip()
+                  or ".").expanduser()
     archive = source.suffix == ".npz" and not source.expanduser().is_dir()
+    libbse_run = (source / "libbse.in").is_file()
 
     # Load the selected state once; all menu actions reuse this in-memory object.
     try:
-        if archive:
+        if archive or libbse_run:
             prompt = "State Index (zero-based): "
         else:
             metadata = RunMetadata.from_directory(source)
@@ -46,6 +79,14 @@ def main(argv=None):
             return print("[Error] State index must be an integer.")
         if archive:
             exciton = ExcitonState.from_npz(source, s_idx)
+            _print_run_summary(exciton.run_metadata)
+        elif libbse_run:
+            spin = input("LibBSE channel [singlet]: ").strip() or None
+            mode = input("LibBSE approximation [tda]: ").strip() or None
+            band = input("First conduction band [auto]: ").strip()
+            exciton = conditional.load_conditional_state(
+                source, s_idx, spin=spin, bse_mode=mode, c_start=int(band) if band else None,
+            )
             _print_run_summary(exciton.run_metadata)
         else:
             if not 0 <= s_idx < metadata.dimension:
@@ -61,6 +102,8 @@ def main(argv=None):
         print("3. [Volumetric] Generate Inputs (Avg)")
         print("4. [Volumetric] Sum Cubes (Avg)")
         print("5. [Reciprocal] Band/BZ Analysis")
+        print("6. [Conditional] Generate Orbital Cube Inputs")
+        print("7. [Conditional] Calculate Conditional Density")
         print("0. Exit")
         
         opt = input("Select: ").strip()
@@ -94,6 +137,10 @@ def main(argv=None):
                 )
             elif opt == "5":
                 reciprocal.analyze_bz_and_bands(exciton)
+            elif opt == "6":
+                _conditional_inputs(exciton)
+            elif opt == "7":
+                _conditional_density(exciton)
             else:
                 print("[Error] Unknown menu option.")
         except (FileNotFoundError, OSError, TypeError, ValueError) as error:

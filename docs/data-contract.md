@@ -10,7 +10,9 @@ Schema version: **1**. ExciView fails closed when a required fact is absent or i
 - ELSI CSC BSE eigenvectors, real or complex, little- or big-endian;
 - zero-based ExciView state/k-point indices and one-based FHI-aims band/k-point indices.
 
-Shifted/irreducible grids, SOC, spin polarization and non-TDA runs are rejected rather than inferred.
+These requirements apply to the native FHI-aims TDA workflow. The conditional
+analysis also accepts LibBSE Full-BSE and molecular Γ-only sources. Both
+workflows reject shifted or irreducible meshes, SOC, and spin polarization.
 
 ## Required run files
 
@@ -64,14 +66,44 @@ Mulliken analysis requires exact request/file cardinality, snippet-label/coordin
 
 Average-density analysis requires exactly one finite, nonnegative, nonzero cube per request and identical shape, origin, voxel vectors, cell/PBC, atoms and positions. Density integration requires an explicit `bohr^-3` or `angstrom^-3` content unit because the cube format does not encode it reliably.
 
+## Coherent conditional probability
+
+LibBSE uses the `pv_pc_conj` X convention. Native FHI-aims ELSI uses
+`pv_conj_pc`, so ExciView conjugates its X coefficients before contraction.
+Full-BSE uses canonical X with `ψ_c(r_e) ψ_v*(r_h)` and canonical Y with
+`ψ_v(r_e) ψ_c*(r_h)`. The scalar orbital cubes and amplitudes must share the
+native band phases. Use `wavefunction_gauge native` when running LibBSE.
+
+The periodic engine accepts a complete unshifted mesh in producer order,
+including wrapped coordinates and six-decimal output rounding. Each
+`eigenstate`/`eigenstate_imag` pair uses the primitive geometry and voxel
+grid. Molecular Γ-only inputs can use real `eigenstate` cubes and place the
+fixed coordinate within the sampled box. `--cube-unit angstrom^-3/2` is the
+default orbital unit. Use `bohr^-3/2` for `cube_content_unit bohr`.
+
+ExciView verifies discrete Parseval closure and divides the squared
+two-particle amplitude by its BvK integral. The nodal guard compares that
+integral to a cell average constructed from the orbital norms. Periodic
+distance descriptors use a 27-neighbor Euclidean minimum-image search.
+
+The conditional JSON identifies the source format and amplitude convention
+and records the raw and normalized integrals, node-relative weight, Parseval
+error, descriptors, units, and relative source SHA-256 hashes. The NPZ contains
+`density`, `origin_angstrom`, `cell_angstrom`, `fixed_position_angstrom`,
+`fixed_orbital_values`, `kpoints`, `atom_positions_angstrom`, `atom_numbers`,
+and optional `amplitude` for the unnormalized contracted wavefunction.
+The optional Gaussian cube always uses Bohr geometry and labels its density
+unit in the header. The default is `bohr^-3`. Cropping preserves the density scale.
+
 ## Result serialization
 
-Reciprocal-state, Mulliken and average-density analyses write a schema-versioned JSON commit record plus a compressed NPZ array payload. The JSON records the NPZ basename, keys and SHA-256 digest; arrays must be finite and non-object. Existing outputs are protected unless replacement is explicitly requested. Optical spectra use atomic, self-describing CSV output.
+Reciprocal-state, Mulliken, average-density and conditional-density analyses write a schema-versioned JSON commit record plus a compressed NPZ array payload. The JSON records the NPZ basename, keys and SHA-256 digest. Arrays must be finite and non-object. Existing outputs are protected unless replacement is explicitly requested. Optical spectra use atomic, self-describing CSV output.
 
 ## Fixture and redistribution tiers
 
 - `tests/fixtures/synthetic_periodic/` is the tiny machine-only format/indexing/fail-closed fixture; its constant cube fields are not visualization examples.
 - `examples/mulliken/` and `examples/average_density/` are independently authored synthetic MgO workflow examples with expected outputs. They are redistributable but are not FHI-aims output or physical benchmark data.
+- `examples/conditional_density/` uses independently authored synthetic rock-salt LiF with complex Bloch cubes and a fixed-hole density.
 - `validation/si-777-1v1c-average-density.json` hash-pins the real Euler BSE/cube/Mulliken golden artifact. The artifact remains controlled storage because the FHI-aims academic agreement does not expressly grant redistribution rights for generated outputs.
 
 No FHI-aims-derived raw artifact is labeled publicly redistributable without written licensor guidance. ExciView code and the independently authored synthetic fixture use the OSI-approved BSD 3-Clause License; that license does not relicense FHI-aims or its generated artifacts.

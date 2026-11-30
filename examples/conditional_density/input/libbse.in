@@ -1,0 +1,7 @@
+input_dir producer
+output_dir libbse.d
+input_format auto
+wavefunction_gauge native
+nocc 1
+nvirt 1
+bse_use_fine_kgrid 0
