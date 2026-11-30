@@ -1,8 +1,10 @@
 """Independent references for coherent contractions, Bloch phases, and producer I/O."""
 
+import errno
 import io
 import json
 import math
+import os
 import shutil
 import struct
 import tempfile
@@ -17,6 +19,7 @@ from ase.io.cube import read_cube
 from ase.units import Bohr
 
 from exciview.analysis.conditional import (
+    _CUBE_NAME,
     OrbitalCubeStore,
     canonical_kpoints,
     compute_conditional_density,
@@ -452,6 +455,7 @@ class ConditionalTests(unittest.TestCase):
         self.assertIn("cube origin 1.75 3 4", text)
         self.assertIn("cube origin 3.75 3 4", text)
         self.assertIn("cube edge 4 0.5 0 0", text)
+        self.assertIn("cube filename cube_0001_eigenstate_00001_spin_1_k_point_0001.cube", text)
         self.assertEqual(text.count("output cube eigenstate"), 11)
         with redirect_stdout(io.StringIO()):
             self.assertEqual(conditional_main([*command, "--no-validation-cubes"]), 0)
@@ -462,6 +466,74 @@ class ConditionalTests(unittest.TestCase):
         self.assertEqual(prepare_conditional_cube_inputs(
             geometry, (2, 1, 1), 1, 1, 1, 2, charge=1, output=output
         ), output)
+
+    def test_prepare_has_unique_cube_filenames_above_ten_thousand_requests(self):
+        output = self.root / "cube_cond_snippet.in"
+        prepare_conditional_cube_inputs(LIF / "geometry.in", (10, 10, 10), 4, 4, 3, 7, output=output)
+        lines = output.read_text().splitlines()
+        directives = [line for line in lines if line.startswith("  cube filename ")]
+        names = [line.split()[-1] for line in directives]
+        total = 2 * 10**3 * (4 + 4) + 9
+        self.assertEqual(sum(line.startswith("output cube ") for line in lines), total)
+        self.assertEqual(len(names), total)
+        self.assertEqual(len(set(names)), total)
+        self.assertTrue(all(_CUBE_NAME.search(name) and len(name) <= 100 for name in names))
+        self.assertTrue(all(len(line) <= 132 for line in directives))
+        self.assertEqual([name.split("_")[1] for name in names],
+                         [f"{i:05d}" for i in range(1, total + 1)])
+        self.assertEqual(sum("_eigenstate_density_" in name for name in names[-9:]), 3)
+
+    def test_cube_grid_parses_fortran_three_digit_exponents(self):
+        path = self.root / "vacuum.cube"
+        _write_cube(path, np.zeros((1, 1, 4)))
+        header = "\n".join(path.read_text().splitlines()[:7]) + "\n"
+        body = "0.12345678-105 -0.98765432-117 0.25+102 0.125D-3"
+        path.write_text(header + body + "\n")
+        values, _ = read_cube_grid_fast(path)
+        np.testing.assert_array_equal(values.ravel(), [0.12345678e-105, -0.98765432e-117,
+                                                        0.25e102, 0.125e-3])
+        for invalid in (body + " garbage", body.replace("0.125D-3", "nan"),
+                        body.replace("0.125D-3", "inf")):
+            with self.subTest(body=invalid), self.assertRaisesRegex(ValueError, "Invalid Gaussian cube"):
+                path.write_text(header + invalid + "\n")
+                read_cube_grid_fast(path)
+
+    def test_geometry_is_discovered_in_libbse_data_directory(self):
+        run = self.root / "run"
+        shutil.copytree(LIF, run)
+        (run / "geometry.in").rename(run / "producer" / "geometry.in")
+        state = load_conditional_state(run, 0)
+        result = compute_conditional_density(state, run / "orbitals", atom_index=2, offset=(0.28, 0, 0))
+        self.assertEqual(result["document"]["kind"], "periodic_bse_conditional_density")
+        self.assertAlmostEqual(result["document"]["normalized_integral"], 1.0, delta=1e-12)
+
+    def test_explicit_cube_stages_on_destination_filesystem_and_rolls_back(self):
+        state = load_conditional_state(LIF, 0)
+        prefix = self.root / "scratch" / "density"
+        cube_directory = self.root / "visualization"
+        cube_path = cube_directory / "view.cube"
+        manifest = prefix.with_suffix(".json")
+        replace = os.replace
+        fail_manifest = False
+
+        def replace_on_same_filesystem(source, destination):
+            source, destination = Path(source).resolve(), Path(destination).resolve()
+            cube_root = cube_directory.resolve()
+            if (cube_root in source.parents) != (cube_root in destination.parents):
+                raise OSError(errno.EXDEV, "Cross-device rename")
+            if fail_manifest and destination == manifest.resolve() and source.name == manifest.name:
+                raise OSError(errno.EIO, "Manifest publish failed")
+            replace(source, destination)
+
+        kwargs = dict(orbitals=LIF / "orbitals", atom_index=2, output_prefix=prefix, write_cube=cube_path)
+        with patch("exciview.results.os.replace", side_effect=replace_on_same_filesystem):
+            result = compute_conditional_density(state, **kwargs, offset=(0.28, 0, 0))
+            published = {result[key]: result[key].read_bytes() for key in ("cube", "npz", "json")}
+            fail_manifest = True
+            with self.assertRaisesRegex(OSError, "Manifest publish failed"):
+                compute_conditional_density(state, **kwargs, offset=(0.4, 0, 0), force=True)
+        self.assertEqual({path: path.read_bytes() for path in published}, published)
+        self.assertEqual(list(cube_directory.iterdir()), [cube_path])
 
     def test_validate_both_producers_and_detect_bad_translation(self):
         output = self.root / "validator.json"
@@ -549,5 +621,6 @@ class ConditionalTests(unittest.TestCase):
             interactive_main([str(LIF)])
         self.assertIn("Generate Orbital Cube Inputs", stdout.getvalue())
         self.assertIn("Calculate Conditional Density", stdout.getvalue())
+        self.assertIn(str(self.root / "menu-density.cube"), stdout.getvalue())
         for name in ("menu-cubes.in", "menu-density.json", "menu-density.npz", "menu-density.cube"):
             self.assertTrue((self.root / name).exists(), stdout.getvalue())

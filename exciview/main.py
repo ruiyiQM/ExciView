@@ -46,7 +46,8 @@ def _conditional_density(exciton):
         exciton, orbitals, fix_particle=particle, **fixed,
         output_prefix=prefix or f"conditional_density_state_{exciton.id}", write_cube=cube,
     )
-    print(f"Wrote {result['json']} and {result['npz']}.")
+    paths = [str(result[key]) for key in ("json", "npz", "cube") if result.get(key)]
+    print("Wrote " + ", ".join(paths) + ".")
 
 
 def main(argv=None):

@@ -85,12 +85,12 @@ exciview-conditional prepare --geometry geometry.in --kmesh 2 2 1 \
   --nv 1 --nc 1 --v-start 6 --c-start 7 --grid 24 24 24
 ```
 
-Append `cube_cond_snippet.in` to the matching FHI-aims control file. The
-snippet uses the primitive lattice to set voxel vectors and includes
-`force_complex_eigenvectors .true.` for small periodic meshes. Pass
-`--charge` for a charged closed-shell system. The optional `--origin`
-sets the first voxel in Å. By default the snippet also requests independent
-`eigenstate_density` and translated orbital cubes for validation.
+Insert `cube_cond_snippet.in` before the `species` defaults section of the
+matching FHI-aims `control.in`. The snippet uses the primitive lattice to set
+voxel vectors and includes `force_complex_eigenvectors .true.` for small
+periodic meshes. Pass `--charge` for a charged closed-shell system. The
+optional `--origin` sets the first voxel in Å. By default the snippet also
+requests independent `eigenstate_density` and translated orbital cubes for validation.
 
 Use `output librpa version:1` for LibBSE inputs from the supported FHI-aims
 producer. In LibBSE set `wavefunction_gauge native` and

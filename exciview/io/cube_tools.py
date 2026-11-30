@@ -1,9 +1,10 @@
 """Helpers for reading, combining, sampling, and writing Gaussian cube data."""
 
 import math
+import re
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
-import warnings
 
 import numpy as np
 try:
@@ -61,6 +62,7 @@ read_cube_data = safe_read_cube
 
 # ASE uses CODATA 2014 by default.
 BOHR_TO_ANGSTROM = 0.5291772105638411
+_FORTRAN_EXPONENT = re.compile(r"(?<!\S)([+-]?(?:\d+\.\d*|\.\d+))([+-]\d{3})(?!\S)")
 
 
 @dataclass(frozen=True)
@@ -115,10 +117,21 @@ def read_cube_grid_fast(path) -> tuple[np.ndarray, CubeHeader]:
         positions *= BOHR_TO_ANGSTROM
         body = stream.read()
     # The sentinel makes fromstring's partial parse on older NumPy fail closed.
+    expected = math.prod(shape) + 1
+    body = body.replace("D", "E").replace("d", "e") + "\nnan"
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
-        values = np.fromstring(body.replace("D", "E").replace("d", "e") + "\nnan", sep=" ")
-    if (values.size != math.prod(shape) + 1 or not np.isnan(values[-1])
+        try:
+            values = np.fromstring(body, sep=" ")
+        except ValueError:
+            values = None
+        if values is None or values.size != expected:
+            # Fortran's E16.8 format can omit E when the exponent has three digits.
+            try:
+                values = np.fromstring(_FORTRAN_EXPONENT.sub(r"\1E\2", body), sep=" ")
+            except ValueError as error:
+                raise ValueError(f"Invalid Gaussian cube data: {path}") from error
+    if (values.size != expected or not np.isnan(values[-1])
             or not np.isfinite(values[:-1]).all() or not np.isfinite(positions).all()
             or np.any((numbers < 0) | (numbers > 118))):
         raise ValueError(f"Invalid Gaussian cube data or atom positions: {path}")

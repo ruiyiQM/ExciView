@@ -5,6 +5,7 @@ import math
 import os
 import re
 import tempfile
+from contextlib import ExitStack
 from itertools import product
 from pathlib import Path
 from typing import Optional
@@ -369,12 +370,12 @@ def _verified_provenance(exciton, source_root):
     return portable, inputs
 
 
-def _geometry_for(orbitals, directory, source_root=None, input_paths=()):
+def _geometry_for(orbitals, directory, source_root=None, input_paths=(), *, data_directory=None):
     for path in input_paths:
         if path.name == "geometry.in":
             return path
     run_roots = (path.parent for path in input_paths if path.name == "libbse.in")
-    for root in (source_root, directory, *run_roots, orbitals):
+    for root in (source_root, data_directory, directory, *run_roots, orbitals):
         if root is not None:
             file = Path(root).expanduser() / "geometry.in"
             if file.is_file():
@@ -426,7 +427,8 @@ def compute_conditional_density(
         store = orbitals
     else:
         geometry = geometry or _geometry_for(
-            orbitals, getattr(metadata, "directory", None), source_root, input_paths
+            orbitals, getattr(metadata, "directory", None), source_root, input_paths,
+            data_directory=getattr(metadata, "data_directory", None),
         )
         store = OrbitalCubeStore(
             orbitals, geometry=geometry, periodic=periodic, cube_unit=cube_unit,
@@ -593,23 +595,34 @@ def prepare_conditional_cube_inputs(
         spacing = np.diag(span / (shape - 1))
     # FHI-aims defines the center offset per Cartesian component.
     center = first + (shape - 1) * spacing.sum(axis=0) / 2
+    nk = math.prod(mesh)
+    parts = ("", "_imag") if periodic else ("",)
+    axes = (np.flatnonzero(mesh > 1).tolist() or [0]) if periodic else []
+    total_cubes = nk * (nv + nc) * len(parts)
+    if validation_cubes:
+        total_cubes += len(axes) * (1 + len(parts)) if periodic else 1
+    width = max(4, len(str(total_cubes)))
+    cube_index = 0
 
     def request(part, band, k, center):
+        nonlocal cube_index
+        cube_index += 1
+        tail = f"_k_point_{k:04d}" if periodic else ""
+        filename = f"cube_{cube_index:0{width}d}_eigenstate{part}_{band:05d}_spin_1{tail}.cube"
         lines.extend([f"output cube eigenstate{part} {band}",
-                      f"  cube origin {_triplet_text(center)}"])
+                      f"  cube origin {_triplet_text(center)}",
+                      f"  cube filename {filename}"])
         if periodic:
             lines.append(f"  cube kpoint {k}")
         for steps, vector in zip(shape, spacing):
             lines.append(f"  cube edge {steps} {_triplet_text(vector)}")
 
-    parts = ("", "_imag") if periodic else ("",)
-    for k in range(1, math.prod(mesh) + 1):
+    for k in range(1, nk + 1):
         for band in range(v_start, c_start + nc):
             for part in parts:
                 request(part, band, k, center)
     if validation_cubes:
         if periodic:
-            axes = np.flatnonzero(mesh > 1).tolist() or [0]
             for axis in axes:
                 k = 1 + (math.prod(mesh[axis + 1:]) if mesh[axis] > 1 else 0)
                 request("_density", v_start, k, center)
@@ -870,12 +883,13 @@ def _write_outputs(prefix, arrays, document, cube, unit, crop, mesh, store, inpu
     if not force and any(path.exists() or path.is_symlink() for path in outputs):
         raise ValueError(f"Conditional output already exists for prefix: {prefix}")
     prefix.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=prefix.parent) as temporary:
-        temporary = Path(temporary)
+    with ExitStack() as stack:
         staged = []
         if cube_path is not None:
             document["cube_density_unit"] = unit
-            cube_tmp = temporary / "conditional.cube"
+            cube_path.parent.mkdir(parents=True, exist_ok=True)
+            cube_directory = stack.enter_context(tempfile.TemporaryDirectory(dir=cube_path.parent))
+            cube_tmp = Path(cube_directory) / "conditional.cube"
             write_bvk_cube(
                 cube_tmp, arrays["density"], arrays["origin_angstrom"], store.spacing,
                 arrays["atom_numbers"], arrays["atom_positions_angstrom"],
@@ -884,7 +898,8 @@ def _write_outputs(prefix, arrays, document, cube, unit, crop, mesh, store, inpu
             )
             staged.append((cube_tmp, cube_path))
         if legacy:
-            npz_tmp = temporary / "conditional.npz"
+            npz_directory = stack.enter_context(tempfile.TemporaryDirectory(dir=prefix.parent))
+            npz_tmp = Path(npz_directory) / "conditional.npz"
             np.savez_compressed(npz_tmp, **arrays)
             _publish_files([*staged, (npz_tmp, npz)], force=force)
             result = {"npz": npz}
