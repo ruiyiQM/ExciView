@@ -50,6 +50,7 @@ def analyze_mulliken_output(
     force=False,
 ):
     """Validate all requested files, then form retained-mass-normalized populations."""
+    weights = _state_weights(exciton)
     output = Path(output_file or f"exciton_analysis_state_{exciton.id}.dat").resolve()
     if not force and output.exists():
         raise ValueError(f"Mulliken output already exists: {output}")
@@ -58,7 +59,6 @@ def analyze_mulliken_output(
         if prefix.with_suffix(".json").exists() or prefix.with_suffix(".npz").exists():
             raise ValueError(f"Result bundle already exists for prefix: {prefix}")
 
-    weights = _state_weights(exciton)
     snippet_requests = parse_mulliken_requests(snippet_file)
     requests = [index for index, _ in snippet_requests]
     if any(index < 0 or index >= exciton.nk for index in requests):
@@ -228,13 +228,7 @@ def analyze_mulliken_output(
                 },
             }
             if metadata is not None:
-                document["run"] = {
-                    "fhi_aims_version": metadata.aims_version,
-                    "fhi_aims_commit": metadata.aims_commit,
-                    "k_grid": list(metadata.k_grid),
-                    "bse_channel": metadata.bse_channel,
-                    "tda": metadata.tda,
-                }
+                document["run"] = metadata.to_run_summary()
             report["bundle"] = write_result_bundle(
                 bundle_prefix,
                 document,

@@ -34,6 +34,7 @@ Repository = "https://github.com/ruiyiQM/ExciView"
 
 [project.scripts]
 exciview = "exciview.main:main"
+exciview-import-libbse = "exciview.io.libbse:main"
 exciview-spectrum = "exciview.spectrum_cli:main"
 exciview-report = "exciview.report_cli:main"
 exciview-validate = "exciview.validate:main"

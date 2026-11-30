@@ -6,4 +6,17 @@ from .aims_parser import (
     parse_mulliken_file,
     parse_snippet_for_mapping,
 )
-from .cube_tools import read_cube_grid, safe_read_cube, write_cube
+
+__all__ = [
+    "read_elsi_state", "parse_bse_transition_dipoles", "parse_control_for_cubes",
+    "parse_mulliken_file", "parse_snippet_for_mapping", "read_cube_grid",
+    "safe_read_cube", "write_cube",
+]
+
+
+def __getattr__(name):
+    if name in {"read_cube_grid", "safe_read_cube", "write_cube"}:
+        from . import cube_tools
+
+        return getattr(cube_tools, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

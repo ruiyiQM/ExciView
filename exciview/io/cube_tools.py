@@ -8,6 +8,7 @@ try:
 except ImportError:
     # Keep imports usable when ASE is absent; callers receive a focused error later.
     ASE_AVAILABLE = False
+    write_cube = None
 
 def read_cube_grid(filename):
     """Read cube data, atoms, origin, and voxel vectors."""

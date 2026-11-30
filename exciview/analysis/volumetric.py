@@ -5,21 +5,15 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from ase.units import Bohr
 
-from exciview.analysis.reciprocal import select_probability_mass
+from exciview.analysis.reciprocal import _state_weights, select_probability_mass
 from exciview.io.aims_parser import parse_control_for_cubes
 from exciview.io.cube_tools import ASE_AVAILABLE, read_cube_grid, write_cube
 from exciview.results import _publish_files, sha256_file, write_result_bundle
 
 
 def _marginal_weights(exciton):
-    weights = np.asarray(exciton.weights)
-    expected_shape = (exciton.nk, exciton.nv, exciton.nc)
-    if (not np.isrealobj(weights) or weights.shape != expected_shape or
-            not np.all(np.isfinite(weights)) or
-            np.any(weights < 0) or not np.isclose(weights.sum(), 1.0, rtol=1e-8, atol=1e-10)):
-        raise ValueError("Exciton weights must be real, finite, nonnegative, and normalized to one.")
+    weights = _state_weights(exciton)
     return weights.sum(axis=2), weights.sum(axis=1)
 
 
@@ -112,8 +106,11 @@ def sum_average_density(
     force=False,
 ):
     """Validate requested cubes and write retained-weight-normalized averages."""
+    hole_weights, electron_weights = _marginal_weights(exciton)
     if not ASE_AVAILABLE:
         raise ImportError("ASE is required for cube operations.")
+    from ase.units import Bohr
+
     valid_density_units = ("bohr^-3", "angstrom^-3")
     if density_unit is not None and density_unit not in valid_density_units:
         raise ValueError("density_unit must be bohr^-3 or angstrom^-3.")
@@ -136,7 +133,6 @@ def sum_average_density(
             raise ValueError(f"Average-density output already exists: {existing}")
 
     requests = parse_control_for_cubes(control_file)
-    hole_weights, electron_weights = _marginal_weights(exciton)
     _active_band_ranges(exciton)
     hole_map = {
         (k + 1, exciton.v_start + v): float(hole_weights[k, v])

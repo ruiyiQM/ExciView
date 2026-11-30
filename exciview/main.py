@@ -1,6 +1,7 @@
 """Interactive command-line entry point for ExciView."""
 
 import argparse
+from pathlib import Path
 
 from exciview import __version__
 from exciview.analysis import mulliken, reciprocal, volumetric
@@ -8,10 +9,19 @@ from exciview.data import ExcitonState
 from exciview.run import RunMetadata
 
 
+def _print_run_summary(metadata):
+    summary = metadata.to_run_summary()
+    approximation = "TDA" if summary["tda"] else "Full-BSE"
+    print(
+        f"Detected {tuple(summary['k_grid'])} grid, {metadata.nv} valence × "
+        f"{metadata.nc} conduction bands, {summary['bse_channel']} {approximation}."
+    )
+
+
 def main(argv=None):
     """Collect calculation metadata, load an exciton, and run the selected analysis."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims run")
+    parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims run or LibBSE NPZ")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
 
@@ -19,27 +29,29 @@ def main(argv=None):
     print("          ExciView: BSE Analysis Toolkit          ")
     print("==================================================")
 
-    run_dir = args.run_directory or input("FHI-aims run directory [.]: ").strip() or "."
-    try:
-        metadata = RunMetadata.from_directory(run_dir)
-    except (FileNotFoundError, ValueError) as error:
-        return print(f"[Error] {error}")
-
-    print(
-        f"Detected {metadata.k_grid} grid, {metadata.nv} valence × "
-        f"{metadata.nc} conduction bands, {metadata.bse_channel} TDA."
-    )
-    try:
-        s_idx = int(input(f"State Index [0-{metadata.dimension - 1}]: "))
-    except ValueError:
-        return print("[Error] State index must be an integer.")
-    if not 0 <= s_idx < metadata.dimension:
-        return print(f"[Error] State index must be in [0, {metadata.dimension - 1}].")
+    source = Path(args.run_directory or input("FHI-aims run or LibBSE NPZ [.]: ").strip() or ".")
+    archive = source.suffix == ".npz" and not source.expanduser().is_dir()
 
     # Load the selected state once; all menu actions reuse this in-memory object.
     try:
-        exciton = ExcitonState.from_run(metadata, s_idx)
-    except (OSError, ValueError) as error:
+        if archive:
+            prompt = "State Index (zero-based): "
+        else:
+            metadata = RunMetadata.from_directory(source)
+            _print_run_summary(metadata)
+            prompt = f"State Index [0-{metadata.dimension - 1}]: "
+        try:
+            s_idx = int(input(prompt))
+        except ValueError:
+            return print("[Error] State index must be an integer.")
+        if archive:
+            exciton = ExcitonState.from_npz(source, s_idx)
+            _print_run_summary(exciton.run_metadata)
+        else:
+            if not 0 <= s_idx < metadata.dimension:
+                return print(f"[Error] State index must be in [0, {metadata.dimension - 1}].")
+            exciton = ExcitonState.from_run(metadata, s_idx)
+    except (OSError, ValueError, KeyError) as error:
         return print(f"[Error] {error}")
 
     while True:
@@ -56,6 +68,8 @@ def main(argv=None):
         if opt == "0":
             break
         try:
+            if opt in {"1", "2", "3", "4", "5"}:
+                exciton.require_tda()
             if opt == "1":
                 retained = float(input("Retained probability mass %: ")) / 100
                 mulliken.generate_mulliken_inputs(exciton, retained)

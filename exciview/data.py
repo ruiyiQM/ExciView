@@ -79,6 +79,14 @@ class ExcitonState:
         self.k_points = tuple(k_points) if k_points is not None else None
         self.run_metadata = None
         self.coefficients = None
+        self.coefficients_y = None
+        self.bse_approximation = "tda"
+        self.amplitude_convention = None
+        self.wavefunction_gauge = "unknown"
+        self.norm_atol = 1e-10
+        self.norm_rtol = 1e-8
+        self.provenance = {}
+        self.energy_ry = None
         self.weights = None
         self.v_start = 0
         self.c_start = 0
@@ -100,6 +108,53 @@ class ExcitonState:
         state.load_from_aims(metadata.eigenvector_file)
         return state
 
+    @classmethod
+    def from_libbse(cls, run_dir, state_idx, v_start, c_start, spin="singlet", bse_mode="tda"):
+        """Load one state directly from LibBSE rank-local ASCII files."""
+        from .io.libbse import (
+            LibBSERunMetadata,
+            _check_state_index,
+            _relative_provenance,
+            read_libbse_amplitudes,
+        )
+
+        metadata = LibBSERunMetadata.from_directory(run_dir, v_start, c_start, spin, bse_mode)
+        _check_state_index(state_idx, metadata.nstates)
+        x, y = read_libbse_amplitudes(metadata, state_idx=state_idx)
+        provenance = _relative_provenance(metadata.source_files, metadata.directory)
+        return cls._from_libbse_data(state_idx, metadata, x[0], None if y is None else y[0],
+                                     "pv_pc_conj", provenance)
+
+    @classmethod
+    def from_npz(cls, filename, state_idx):
+        """Load one state from a current or legacy LibBSE amplitude archive."""
+        from .io.libbse import _read_npz
+
+        return cls._from_libbse_data(state_idx, *_read_npz(filename, state_idx))
+
+    @classmethod
+    def _from_libbse_data(cls, state_idx, metadata, x, y, convention, provenance):
+        from .io.libbse import ASCII_NORM_ATOL
+
+        if convention not in ("pv_pc_conj", "pv_conj_pc"):
+            raise ValueError("Unknown exciton amplitude convention.")
+        state = cls(state_idx, metadata.nk, metadata.nv, metadata.nc, metadata.k_grid,
+                    metadata.kpoint_records)
+        state.run_metadata = metadata
+        state.v_start = metadata.v_start
+        state.c_start = metadata.c_start
+        state.bse_approximation = metadata.bse_approximation
+        state.amplitude_convention = convention
+        state.wavefunction_gauge = metadata.wavefunction_gauge
+        state.norm_atol = ASCII_NORM_ATOL
+        state.norm_rtol = 0.0
+        state.provenance = provenance
+        state.energy_ry = float(metadata.energies_ry[state_idx])
+        state.coefficients = x
+        state.coefficients_y = y
+        state.weights = np.abs(x) ** 2 if y is None else None
+        return state
+
     def load_from_aims(self, filename):
         """Load one ELSI CSC column and validate its dimensions and unit norm."""
         dense_vec = read_elsi_state(filename, self.id).toarray().ravel()
@@ -113,15 +168,40 @@ class ExcitonState:
         if not np.isfinite(norm) or not np.isclose(norm, 1.0, rtol=1e-8, atol=1e-10):
             raise ValueError(f"Invalid exciton normalization: {norm:.16g} (expected 1).")
         self.coefficients = coefficients
+        self.coefficients_y = None
+        self.bse_approximation = "tda"
+        self.amplitude_convention = "pv_conj_pc"
+        self.wavefunction_gauge = "native"
+        self.norm_atol = 1e-10
+        self.norm_rtol = 1e-8
         self.weights = weights
         return self
 
+    def canonical_x_coefficients(self):
+        """Return X in the convention transforming as p_v times conj(p_c)."""
+        if self.amplitude_convention == "pv_pc_conj":
+            return self.coefficients
+        if self.amplitude_convention == "pv_conj_pc":
+            return np.conj(self.coefficients)
+        raise ValueError("Unknown exciton amplitude convention.")
+
+    def canonical_y_coefficients(self):
+        """Return the canonical Full-BSE Y, or None for TDA."""
+        return self.coefficients_y
+
+    def require_tda(self):
+        """Reject Full-BSE states in analyses based on TDA weights."""
+        if self.bse_approximation != "tda":
+            raise ValueError("This analysis requires TDA amplitudes. Full-BSE states are unsupported.")
+
     def get_hole_weights(self):
         """Return weights summed over conduction bands: ``W(k, v)``."""
+        self.require_tda()
         return np.sum(self.weights, axis=2)
 
     def get_electron_weights(self):
         """Return weights summed over valence bands: ``W(k, c)``."""
+        self.require_tda()
         return np.sum(self.weights, axis=1)
 
     def get_k_coords(self, k_linear_idx):

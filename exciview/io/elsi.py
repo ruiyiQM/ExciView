@@ -4,7 +4,6 @@ import os
 import struct
 
 import numpy as np
-import scipy.sparse as sp
 
 
 def _read_layout(file):
@@ -60,6 +59,8 @@ def _read_values(file, count, endian, is_complex):
 
 def read_elsi_state(filename, state_index):
     """Read one zero-based state column from an ELSI CSC file."""
+    from scipy.sparse import csc_matrix
+
     with open(filename, "rb") as file:
         endian, is_complex, n_basis, nnz_total, col_ptr, row_offset, value_offset = (
             _read_layout(file)
@@ -71,14 +72,14 @@ def read_elsi_state(filename, state_index):
         end = int(col_ptr[state_index + 1]) - 1 if state_index + 1 < n_basis else nnz_total
         count = end - start
         if count == 0:
-            return sp.csc_matrix((n_basis, 1), dtype=complex if is_complex else float)
+            return csc_matrix((n_basis, 1), dtype=complex if is_complex else float)
 
         file.seek(row_offset + start * 4)
         rows = _read_rows(file, count, endian, n_basis)
         file.seek(value_offset + start * (16 if is_complex else 8))
         values = _read_values(file, count, endian, is_complex)
 
-    return sp.csc_matrix(
+    return csc_matrix(
         (values, rows, np.array([0, count])), shape=(n_basis, 1)
     )
 

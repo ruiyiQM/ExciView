@@ -55,6 +55,16 @@ class RunMetadata:
             for index, (coordinates, weight) in enumerate(zip(self.k_points, self.k_weights))
         )
 
+    def to_run_summary(self):
+        """Return the run fields used by the analysis header and bundles."""
+        return {
+            "fhi_aims_version": self.aims_version,
+            "fhi_aims_commit": self.aims_commit,
+            "k_grid": list(self.k_grid),
+            "bse_channel": self.bse_channel,
+            "tda": self.tda,
+        }
+
     @classmethod
     def from_directory(cls, directory):
         directory = Path(directory).expanduser().resolve()

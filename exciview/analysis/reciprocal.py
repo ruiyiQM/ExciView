@@ -4,6 +4,7 @@ import numpy as np
 
 
 def _state_weights(exciton):
+    exciton.require_tda()
     weights = np.asarray(exciton.weights)
     expected = (exciton.nk, exciton.nv, exciton.nc)
     if (
@@ -11,7 +12,7 @@ def _state_weights(exciton):
         or not np.isrealobj(weights)
         or not np.all(np.isfinite(weights))
         or np.any(weights < 0)
-        or not np.isclose(weights.sum(), 1.0, rtol=1e-8, atol=1e-10)
+        or not np.isclose(weights.sum(), 1.0, rtol=exciton.norm_rtol, atol=exciton.norm_atol)
     ):
         raise ValueError("Exciton weights must be real, finite, nonnegative, and normalized.")
     return weights
