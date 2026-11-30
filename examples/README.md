@@ -1,17 +1,15 @@
 # Examples
 
-## Supported public fixture
+These are human-facing, independently authored **synthetic MgO** examples:
 
-[`synthetic_periodic_fixture/`](synthetic_periodic_fixture/) is the complete,
-independently authored regression fixture. It exercises the supported periodic
-BSE file contract without redistributing FHI-aims output. Run its validation
-commands from that directory's README.
+- [`mulliken/`](mulliken/) — retained-weight atomic and orbital populations.
+- [`average_density/`](average_density/) — weighted average hole/electron cubes with visible spatial structure.
 
-## Legacy MgO audit
+Both examples are runnable and include expected outputs. They exercise ExciView's
+workflow and validation contracts, but they are **not FHI-aims output and not
+physical MgO benchmarks**.
 
-[`legacy_mgo_audit/`](legacy_mgo_audit/) records the limited status of the old
-MgO material. It is documentation only: the incomplete generated files and
-stale notebook are intentionally not distributed as a supported example.
-
-Write generated reports, result bundles, spectra, and averaged cubes outside
-this tree (for example under `/tmp`).
+The tiny machine-only format fixture lives under
+[`tests/fixtures/synthetic_periodic/`](../tests/fixtures/synthetic_periodic/).
+Generated historical MgO/Water artifacts are intentionally not restored because
+they lack a complete same-run provenance and redistribution contract.

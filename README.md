@@ -81,16 +81,25 @@ exciview-spectrum RUN_DIRECTORY spectrum.csv \
 
 `--broadening`, `--width`, the energy limits, and `--axis` are explicit scientific inputs. The axis may be `x`, `y`, `z`, or `average`. The CSV header records these choices together with the detected k-point count, cell volume, FHI-aims version/commit, and transition-dipole SHA-256. Existing files are protected unless `--force` is supplied.
 
-## Golden validation
+## Examples and golden validation
 
-The repository includes an independently authored public contract fixture:
+Two independently authored synthetic MgO examples are runnable and include expected outputs:
 
 ```sh
-exciview-validate examples/synthetic_periodic_fixture \
-  examples/synthetic_periodic_fixture/manifest.json --json
+python examples/mulliken/run.py /tmp/exciview-mgo-mulliken
+python examples/average_density/run.py /tmp/exciview-mgo-density
 ```
 
-It is intentionally synthetic, not a physical benchmark. Real Si artifacts remain on Euler and are pinned by `validation/si-777-1v1c-average-density.json`. That manifest checks metadata, file hashes, every ELSI state norm, all 16 cubes, and all eight Mulliken files, then regenerates the average-density and atomic/orbital population hashes. JSON output follows `validation/result-v1.schema.json`.
+The average-density example contains spatially varying 24³ hole/electron cubes suitable for visualization; see [`examples/average_density/README.md`](examples/average_density/README.md) for a recommended isovalue. These examples test workflow behavior and are neither FHI-aims output nor physical MgO benchmarks.
+
+The tiny machine-only format fixture lives under `tests/fixtures`:
+
+```sh
+exciview-validate tests/fixtures/synthetic_periodic \
+  tests/fixtures/synthetic_periodic/manifest.json --json
+```
+
+Real Si artifacts remain on Euler and are pinned by `validation/si-777-1v1c-average-density.json`. That manifest checks metadata, file hashes, every ELSI state norm, all 16 cubes, and all eight Mulliken files, then regenerates the average-density and atomic/orbital population hashes. JSON output follows `validation/result-v1.schema.json`.
 
 ## 📋 Workflow
 

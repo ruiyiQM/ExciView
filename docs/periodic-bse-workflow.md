@@ -82,7 +82,7 @@ Large run files should remain in controlled storage. Commit a small schema-versi
 exciview-validate RUN_DIRECTORY validation/MANIFEST.json --json
 ```
 
-The JSON result uses `schema_version: 1`. `examples/synthetic_periodic_fixture/` is the public, independently authored contract fixture. The real Si manifest validates a private hash-pinned cube and Mulliken artifact; the constructed quasiparticle scissor case validates data flow and normalization, not a published physical GW/BSE result.
+The JSON result uses `schema_version: 1`. `tests/fixtures/synthetic_periodic/` is the machine-only contract fixture. Human-facing, independently authored synthetic MgO workflows live in `examples/mulliken/` and `examples/average_density/`; their expected outputs demonstrate population analysis and visible spatially varying average densities, but are not physical benchmark data. The real Si manifest validates a private hash-pinned cube and Mulliken artifact; the constructed quasiparticle scissor case validates data flow and normalization, not a published physical GW/BSE result.
 
 ## Common failures
 

@@ -70,7 +70,8 @@ Reciprocal-state, Mulliken and average-density analyses write a schema-versioned
 
 ## Fixture and redistribution tiers
 
-- `examples/synthetic_periodic_fixture/` is independently authored, redistributable, tiny and complete. It validates the public format/indexing/fail-closed contract but is not physical data.
+- `tests/fixtures/synthetic_periodic/` is the tiny machine-only format/indexing/fail-closed fixture; its constant cube fields are not visualization examples.
+- `examples/mulliken/` and `examples/average_density/` are independently authored synthetic MgO workflow examples with expected outputs. They are redistributable but are not FHI-aims output or physical benchmark data.
 - `validation/si-777-1v1c-average-density.json` hash-pins the real Euler BSE/cube/Mulliken golden artifact. The artifact remains controlled storage because the FHI-aims academic agreement does not expressly grant redistribution rights for generated outputs.
 
 No FHI-aims-derived raw artifact is labeled publicly redistributable without written licensor guidance. ExciView code and the independently authored synthetic fixture use the OSI-approved BSD 3-Clause License; that license does not relicense FHI-aims or its generated artifacts.
