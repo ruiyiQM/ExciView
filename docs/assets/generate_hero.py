@@ -107,29 +107,29 @@ def extract_001_plane_geometry(dataset: dict, half_extent: float) -> dict:
 
 
 def _light_cmap() -> mcolors.LinearSegmentedColormap:
-    """Monotonic seamless light colormap anchored strictly at GitHub #ffffff."""
+    """Monotonic academic-blue light colormap anchored strictly at #ffffff."""
     stops = [
         (0.00, "#ffffff"),
         (0.04, "#f7fbff"),
-        (0.14, "#dbeafe"),
-        (0.34, "#60a5fa"),
-        (0.58, "#2563eb"),
-        (0.82, "#1e3a8a"),
-        (1.00, "#0f172a"),
+        (0.15, "#dbeafe"),
+        (0.34, "#93c5fd"),
+        (0.56, "#3b6ea5"),
+        (0.80, "#1f4e79"),
+        (1.00, "#0f2942"),
     ]
     return mcolors.LinearSegmentedColormap.from_list("exciview_light_v2", stops, N=256)
 
 
 def _dark_cmap() -> mcolors.LinearSegmentedColormap:
-    """Monotonic seamless dark colormap anchored strictly at GitHub #0d1117."""
+    """Monotonic academic-blue dark colormap anchored strictly at #0d1117."""
     stops = [
         (0.00, "#0d1117"),
-        (0.04, "#0f1826"),
-        (0.15, "#132a4a"),
-        (0.38, "#0284c7"),
-        (0.66, "#38bdf8"),
-        (0.86, "#bae6fd"),
-        (1.00, "#f0f9ff"),
+        (0.04, "#101a28"),
+        (0.16, "#172c48"),
+        (0.36, "#1f4e79"),
+        (0.56, "#2563eb"),
+        (0.78, "#60a5fa"),
+        (1.00, "#e0f2fe"),
     ]
     return mcolors.LinearSegmentedColormap.from_list("exciview_dark_v2", stops, N=256)
 
@@ -138,27 +138,27 @@ def _themes() -> dict[str, dict]:
     return {
         "light": {
             "bg": "#ffffff",
-            "frame": "#d0d7de",
-            "label": "#24292f",
-            "tick": "#57606a",
+            "frame": "#e4e4e7",
+            "label": "#18181b",
+            "tick": "#52525b",
             "cmap": _light_cmap(),
-            "contour": "#0f172a",
+            "contour": "#0f2942",
             "contour_alpha": 0.14,
-            "li_edge": "#64748b",
-            "f_edge": "#334155",
-            "hole_color": "#ea580c",
+            "li_edge": "#71717a",
+            "f_edge": "#27272a",
+            "hole_color": "#c2410c",
             "hole_halo": "#ffffff",
         },
         "dark": {
             "bg": "#0d1117",
             "frame": "#30363d",
-            "label": "#c9d1d9",
-            "tick": "#8b949e",
+            "label": "#f4f4f5",
+            "tick": "#a1a1aa",
             "cmap": _dark_cmap(),
-            "contour": "#f0f9ff",
+            "contour": "#e0f2fe",
             "contour_alpha": 0.15,
-            "li_edge": "#8b949e",
-            "f_edge": "#cbd5e1",
+            "li_edge": "#a1a1aa",
+            "f_edge": "#e4e4e7",
             "hole_color": "#fb923c",
             "hole_halo": "#0d1117",
         },
@@ -363,33 +363,35 @@ def write_landing_page(out_dir: Path) -> None:
     :root {
       color-scheme: light dark;
       --bg: #ffffff;
-      --fg: #1f2328;
-      --muted: #59636e;
-      --accent: #0284c7;
+      --fg: #18181b;
+      --muted: #52525b;
+      --border: #e4e4e7;
+      --accent: #1f4e79;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #0d1117;
-        --fg: #e6edf3;
-        --muted: #8b949e;
-        --accent: #38bdf8;
+        --fg: #f4f4f5;
+        --muted: #a1a1aa;
+        --border: #30363d;
+        --accent: #60a5fa;
       }
     }
     body {
       margin: 0;
-      padding: 3rem 1.25rem;
+      padding: 3rem 1.5rem;
       background: var(--bg);
       color: var(--fg);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-      line-height: 1.5;
-      text-align: center;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Helvetica, Arial, sans-serif;
+      line-height: 1.6;
     }
-    main { max-width: 640px; margin: 0 auto; }
-    header img { width: 52px; height: 52px; }
-    h1 { margin: 0.45rem 0 0.3rem; font-size: 1.85rem; font-weight: 600; }
-    p.lead { margin: 0 0 1.5rem; color: var(--muted); }
+    main { max-width: 680px; margin: 0 auto; }
+    header { padding-bottom: 1rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border); }
+    h1 { margin: 0 0 0.4rem; font-size: 1.75rem; font-weight: 600; display: flex; align-items: center; gap: 0.55rem; }
+    h1 img { width: 28px; height: 28px; }
+    p.lead { margin: 0; color: var(--muted); }
     figure { margin: 0 0 1.5rem; }
-    figure img { width: 100%; max-width: 560px; height: auto; }
+    figure img { width: 100%; max-width: 540px; height: auto; display: block; }
     figcaption { margin-top: 0.35rem; font-size: 0.875rem; color: var(--muted); }
     a { color: var(--accent); text-decoration: none; font-weight: 500; }
     a:hover { text-decoration: underline; }
@@ -398,15 +400,14 @@ def write_landing_page(out_dir: Path) -> None:
 <body>
   <main>
     <header>
-      <img src="assets/v2/exciview-emblem.svg" alt="ExciView logo">
-      <h1>ExciView</h1>
-      <p class="lead">Bethe&ndash;Salpeter equation (BSE) exciton analysis for FHI-aims and HGAQ/LibBSE.</p>
+      <h1><img src="assets/v2/exciview-emblem.svg" alt="">ExciView</h1>
+      <p class="lead">Bethe&ndash;Salpeter equation (BSE) exciton wavefunction analysis for FHI-aims and HGAQ/LibBSE.</p>
     </header>
     <figure>
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/v2/lif-conditional-hero-dark.png">
         <source media="(prefers-color-scheme: light)" srcset="assets/v2/lif-conditional-hero-light.png">
-        <img src="assets/v2/lif-conditional-hero-light.png" alt="Rock-salt LiF coherent conditional electron density on the (001) plane">
+        <img src="assets/v2/lif-conditional-hero-light.png" alt="Coherent conditional electron density of rock-salt LiF on the (001) plane">
       </picture>
       <figcaption>Coherent conditional electron density of rock-salt LiF on the (001) plane.</figcaption>
     </figure>
