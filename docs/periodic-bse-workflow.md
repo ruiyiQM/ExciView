@@ -124,8 +124,8 @@ exciview-validate RUN_DIRECTORY validation/MANIFEST.json --json
 
 The JSON result uses schema version 1. The machine-only contract fixture is in
 `tests/fixtures/synthetic_periodic/`. The runnable examples cover synthetic MgO
-Mulliken populations, synthetic MgO average densities, and synthetic LiF
-conditional electron density. [Examples](../examples/)
+Mulliken populations and average densities, and conditional electron density
+from a rock-salt LiF calculation on ETH Euler. [Examples](../examples/)
 
 ## Common failures
 

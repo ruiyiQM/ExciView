@@ -64,7 +64,13 @@ class ExampleTests(unittest.TestCase):
 
     def test_conditional_density_example_matches_localized_lif_reference(self):
         with tempfile.TemporaryDirectory() as temporary:
-            subprocess.run([sys.executable, str(LIF / "run.py"), temporary], check=True, timeout=10)
+            result = subprocess.run(
+                [sys.executable, str(LIF / "run.py"), temporary],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(
+                result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+            )
             actual = Path(temporary) / "conditional-density"
             expected = LIF / "expected" / "conditional-density"
             with np.load(actual.with_suffix(".npz"), allow_pickle=False) as new, np.load(

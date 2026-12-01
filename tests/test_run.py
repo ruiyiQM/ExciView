@@ -12,6 +12,7 @@ import numpy as np
 from ase import Atoms
 from ase.io.cube import write_cube
 
+from exciview import __version__
 from exciview.analysis.spectrum import (
     gaussian_absorption_spectrum,
     lorentzian_absorption_spectrum,
@@ -341,7 +342,7 @@ class RunMetadataTests(unittest.TestCase):
                     np.testing.assert_allclose(data[:, 1], expected, rtol=1e-13)
                     self.assertEqual(result["point_count"], 3)
                     self.assertIn("# schema_version=1", text)
-                    self.assertIn("# exciview_version=0.1.0", text)
+                    self.assertIn(f"# exciview_version={__version__}\n", text)
                     self.assertIn(f"# broadening={broadening}", text)
                     self.assertIn("# energy_min_eV=1", text)
                     self.assertIn("# energy_max_eV=3", text)
