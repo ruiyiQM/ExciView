@@ -21,7 +21,7 @@ computes real-space conditional densities for molecular Γ-only BSE states.
 >   `exciview` branch, run `bash examples/09_libbse_exciview_analysis/run_examples.sh`
 >   with NumPy, SciPy, and ASE available.
 >   Add `--numpy-only` to run just the LiF example with NumPy.
->   [LibBSE walkthrough](https://github.com/HGAQ/LibBSE/tree/b175c8f5ae57d4688b3e9efc79b31ffab7c4eda5/examples/09_libbse_exciview_analysis)
+>   [LibBSE walkthrough](https://github.com/HGAQ/LibBSE/tree/exciview/examples/09_libbse_exciview_analysis)
 > - **Standalone.** Install from `ruiyiQM/ExciView` with
 >   `python -m pip install git+https://github.com/ruiyiQM/ExciView.git` to
 >   analyze native FHI-aims ELSI or LibBSE output independently. LibBSE import
@@ -124,8 +124,10 @@ native workflow uses spin-unpolarized TDA on a full, unshifted regular grid.
 [Periodic FHI-aims workflow](docs/periodic-bse-workflow.md)
 
 Run these commands from the repository root with the full install. Set `aims`
-to your own run directory to analyze your data. In the interactive session,
-enter state `0`, choose a menu from `1` to `7`, and enter `0` to exit.
+to your own run directory to analyze your data. On the lightweight
+`tests/fixtures/synthetic_periodic` fixture, enter state `0`, choose menu `5`
+(read-only, writing no files and requiring no orbital cubes), and enter `0` to
+exit; menus `1`–`7` apply to a full run directory.
 
 ```sh
 aims=tests/fixtures/synthetic_periodic
