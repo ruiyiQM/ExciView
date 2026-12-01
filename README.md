@@ -7,7 +7,7 @@
 
 [Workflow](#workflow) &middot; [Capabilities](#capabilities) &middot; [Quick Start](#quick-start) &middot; [Examples](#examples) &middot; [Documentation](#documentation)
 
-Bethe–Salpeter equation (BSE) exciton wavefunction analysis for **FHI-aims** and **HGAQ/LibBSE** — from broadened optical spectra and reciprocal-space weights to coherent real-space conditional densities. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
+Bethe–Salpeter equation (BSE) exciton wavefunction analysis for **FHI-aims** and **LibBSE** — from broadened optical spectra and reciprocal-space weights to coherent real-space conditional densities. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://ruiyiqm.github.io/ExciView/assets/v2/lif-conditional-hero-dark.png" />
