@@ -41,6 +41,7 @@ from test_run import AIMS_OUTPUT, CONTROL
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 LIF = EXAMPLES / "conditional_density" / "input"
+LIF_ORBITALS = LIF / "aims_export"
 CELL = np.diag([2.0, 3.0, 4.0])
 ATOMS = np.array([[0.5, 0.0, 0.0]])
 NUMBERS = np.array([2])
@@ -211,9 +212,9 @@ class ConditionalTests(unittest.TestCase):
 
     def test_03_parseval_normalization_cube_units_and_ase_parity(self):
         state = load_conditional_state(LIF, 0)
-        options = dict(atom_index=2, offset=(0.28, 0, 0), write_cube=True, save_wavefunction=True)
+        options = dict(atom_index=2, offset=(0.25, 0, 0), write_cube=True, save_wavefunction=True)
         first, second = (compute_conditional_density(
-            state, LIF / "orbitals", output_prefix=self.root / name, cube_output_unit=unit,
+            state, LIF_ORBITALS, output_prefix=self.root / name, cube_output_unit=unit,
             **options,
         ) for name, unit in (("bohr", "bohr^-3"), ("ang", "angstrom^-3")))
         report = first["document"]
@@ -233,7 +234,7 @@ class ConditionalTests(unittest.TestCase):
             self.assertEqual(manifest["npz_density_unit"], "angstrom^-3")
             self.assertEqual(manifest["arrays"]["sha256"], sha256_file(result["npz"]))
             self.assertIn(f"density_unit={unit}", result["cube"].read_text().splitlines()[1])
-        paths = [*(EXAMPLES / "average_density").rglob("*.cube"), *(LIF / "orbitals").glob("*.cube")]
+        paths = [*(EXAMPLES / "average_density").rglob("*.cube"), *LIF_ORBITALS.glob("*.cube")]
         for cube in paths:
             with self.subTest(cube=cube.name), cube.open() as stream:
                 ase = read_cube(stream)
@@ -410,25 +411,25 @@ class ConditionalTests(unittest.TestCase):
         original = self.root / "original"
         shutil.copytree(LIF, original)
         exported = self.root / "external.npz"
-        convert_libbse_to_npz(original, exported, 6, 7)
+        convert_libbse_to_npz(original, exported, 4, 7)
         state = load_conditional_state(exported, 0)
         external = compute_conditional_density(
-            state, original / "orbitals", atom_index=2, offset=(0.28, 0, 0)
+            state, original / "aims_export", atom_index=2, offset=(0.25, 0, 0)
         )
         self.assertAlmostEqual(external["document"]["normalized_integral"], 1, delta=1e-12)
         archive = original / "excitons.npz"
-        convert_libbse_to_npz(original, archive, 6, 7)
+        convert_libbse_to_npz(original, archive, 4, 7)
         portable = self.root / archive.name
         archive.replace(portable)
         relocated = original.rename(self.root / "moved")
         state = load_conditional_state(portable, 0)
-        kwargs = dict(source_root=relocated, atom_index=2, offset=(0.28, 0, 0))
-        result = compute_conditional_density(state, relocated / "orbitals", **kwargs)
+        kwargs = dict(source_root=relocated, atom_index=2, offset=(0.25, 0, 0))
+        result = compute_conditional_density(state, relocated / "aims_export", **kwargs)
         self.assertAlmostEqual(result["document"]["normalized_integral"], 1, delta=1e-12)
         file = relocated / "libbse.d" / "Excitation_Energy_singlet.dat"
         file.write_bytes(file.read_bytes().replace(b"9", b"8", 1))
         with self.assertRaisesRegex(ValueError, "SHA-256 verification failed"):
-            compute_conditional_density(state, relocated / "orbitals", **kwargs)
+            compute_conditional_density(state, relocated / "aims_export", **kwargs)
 
     def test_12_hexagonal_euclidean_minimum_image(self):
         cell = np.array([[1, 0, 0], [-0.5, np.sqrt(3)/2, 0], [0, 0, 2]])
@@ -437,9 +438,25 @@ class ConditionalTests(unittest.TestCase):
         periodic = conditional_descriptors(d, np.zeros(3), cell, fixed)
         direct = conditional_descriptors(d, np.zeros(3), cell, fixed, periodic=False)
         self.assertAlmostEqual(periodic["rms_radius_angstrom"]**2, 0.2575, delta=1e-14)
+        self.assertAlmostEqual(periodic["mean_distance_angstrom"]**2, 0.2575, delta=1e-14)
         self.assertAlmostEqual(direct["rms_radius_angstrom"]**2, 0.6075, delta=1e-14)
-        centroid = np.asarray(periodic["centroid_shift_angstrom"])
-        self.assertAlmostEqual(float(centroid @ centroid), 0.2575, delta=1e-14)
+        # The two nearest displacements differ by a lattice vector.
+        midpoint = -fixed + (cell[1] - cell[0]) / 2
+        np.testing.assert_allclose(periodic["centroid_shift_angstrom"], midpoint, atol=1e-14, rtol=0)
+
+    def test_voronoi_boundary_averages_tied_images(self):
+        for axes in (1, 2, 3):
+            for perturbation in (-1e-15, 0, 1e-15):
+                with self.subTest(axes=axes, perturbation=perturbation):
+                    fixed = np.zeros(3)
+                    fixed[:axes] = 0.5 + perturbation
+                    report = conditional_descriptors(
+                        np.ones((1, 1, 1)), np.zeros(3), np.eye(3), fixed
+                    )
+                    np.testing.assert_allclose(report["centroid_shift_angstrom"], 0, atol=2e-15)
+                    distance = np.sqrt(axes) * (0.5 - abs(perturbation))
+                    self.assertAlmostEqual(report["rms_radius_angstrom"], distance, delta=2e-15)
+                    self.assertAlmostEqual(report["mean_distance_angstrom"], distance, delta=2e-15)
 
     def test_prepare_cli_charge_and_translated_requests(self):
         geometry = _geometry(self.root)
@@ -501,9 +518,10 @@ class ConditionalTests(unittest.TestCase):
     def test_geometry_is_discovered_in_libbse_data_directory(self):
         run = self.root / "run"
         shutil.copytree(LIF, run)
-        (run / "geometry.in").rename(run / "producer" / "geometry.in")
+        orbitals = run / "aims_export"
+        (run / "geometry.in").rename(orbitals / "geometry.in")
         state = load_conditional_state(run, 0)
-        result = compute_conditional_density(state, run / "orbitals", atom_index=2, offset=(0.28, 0, 0))
+        result = compute_conditional_density(state, orbitals, atom_index=2, offset=(0.25, 0, 0))
         self.assertEqual(result["document"]["kind"], "periodic_bse_conditional_density")
         self.assertAlmostEqual(result["document"]["normalized_integral"], 1.0, delta=1e-12)
 
@@ -525,9 +543,9 @@ class ConditionalTests(unittest.TestCase):
                 raise OSError(errno.EIO, "Manifest publish failed")
             replace(source, destination)
 
-        kwargs = dict(orbitals=LIF / "orbitals", atom_index=2, output_prefix=prefix, write_cube=cube_path)
+        kwargs = dict(orbitals=LIF_ORBITALS, atom_index=2, output_prefix=prefix, write_cube=cube_path)
         with patch("exciview.results.os.replace", side_effect=replace_on_same_filesystem):
-            result = compute_conditional_density(state, **kwargs, offset=(0.28, 0, 0))
+            result = compute_conditional_density(state, **kwargs, offset=(0.25, 0, 0))
             published = {result[key]: result[key].read_bytes() for key in ("cube", "npz", "json")}
             fail_manifest = True
             with self.assertRaisesRegex(OSError, "Manifest publish failed"):
@@ -538,11 +556,11 @@ class ConditionalTests(unittest.TestCase):
     def test_validate_both_producers_and_detect_bad_translation(self):
         output = self.root / "validator.json"
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(conditional_main(["validate", str(LIF), "--orbitals", str(LIF / "orbitals"),
+            self.assertEqual(conditional_main(["validate", str(LIF), "--orbitals", str(LIF_ORBITALS),
                                               "--producer", "libbse", "--json", str(output)]), 0)
         report = json.loads(output.read_text())
-        self.assertEqual(report["phase_checks"], 2)
-        self.assertIn("producer/KS_eigenvector_0.dat", report["provenance"])
+        self.assertEqual(report["phase_checks"], 3)
+        self.assertIn("aims_export/KS_eigenvector_0.dat", report["provenance"])
         run, orbitals = self.root / "native", self.root / "separate-cubes"
         run.mkdir()
         orbitals.mkdir()
@@ -563,6 +581,22 @@ class ConditionalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Bloch phase error"):
             validate_conditional_producer(run, orbitals_dir=orbitals)
 
+    def test_librpa_validator_accepts_legacy_vectors_and_rejects_mixed_or_missing_files(self):
+        run = self.root / "legacy"
+        shutil.copytree(LIF, run)
+        orbitals = run / "aims_export"
+        binary = orbitals / "KS_eigenvector_0.dat"
+        legacy = orbitals / "KS_eigenvector_0.txt"
+        legacy.write_text("0.5 0.0\n")
+        with self.assertRaisesRegex(ValueError, "Cannot mix LibRPA"):
+            validate_conditional_producer(run, orbitals_dir=orbitals)
+        binary.unlink()
+        report = validate_conditional_producer(run, orbitals_dir=orbitals)
+        self.assertEqual(report["provenance"]["aims_export/KS_eigenvector_0.txt"], sha256_file(legacy))
+        legacy.unlink()
+        with self.assertRaisesRegex(ValueError, "No LibRPA KS_eigenvector"):
+            validate_conditional_producer(run, orbitals_dir=orbitals)
+
     def test_crop_wraps_density_and_places_atoms_inside_output(self):
         density = np.arange(16).reshape(4, 2, 2)
         path = self.root / "crop.cube"
@@ -580,15 +614,8 @@ class ConditionalTests(unittest.TestCase):
     def test_full_libbse_run_and_force_input_protection(self):
         source = self.root / "full"
         shutil.copytree(LIF, source)
-        libbse = source / "libbse.d"
-        x, y = _coefficients(self.rng, 4, 1, 1, True)
-        (libbse / "Excitation_Energy_full_singlet.dat").write_text("0.90\n")
-        for label, vector in (("X", x), ("Y", y)):
-            (libbse / f"Excitation_Amplitude_full_{label}_singlet_0.dat").write_text(
-                " ".join(f"({value.real:.16e},{value.imag:.16e})" for value in vector.ravel()) + "\n"
-            )
         prefix = self.root / "full-density"
-        args = ["run", "--source", str(source), "--orbitals", str(source / "orbitals"),
+        args = ["run", "--source", str(source), "--orbitals", str(source / "aims_export"),
                 "--state", "0", "--bse-mode", "full", "--fix", "electron", "--atom", "1",
                 "--output-prefix", str(prefix), "--save-wavefunction"]
         with redirect_stdout(io.StringIO()):
@@ -607,7 +634,7 @@ class ConditionalTests(unittest.TestCase):
 
     def test_interactive_menus_six_and_seven(self):
         inputs = ["0", "singlet", "tda", "", "6", "", "8 8 8", "",
-                  "7", str(LIF / "orbitals"), "hole", "2", "0.28 0 0",
+                  "7", str(LIF_ORBITALS), "hole", "2", "0.25 0 0",
                   str(self.root / "menu-density"), "yes", "0"]
         original = prepare_conditional_cube_inputs
 

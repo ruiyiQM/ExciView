@@ -1,26 +1,36 @@
-# Synthetic LiF conditional electron density
+# Rock-salt LiF conditional electron density
 
-This offline example uses a rock-salt LiF primitive cell, a 2 × 2 × 1
-k mesh, and an 8³ primitive grid. A synthetic F 2pₓ-like valence
-orbital and Li-centered 2s-like conduction orbital illustrate a localized
-Frenkel-type excitation. The hole is fixed 0.28 Å from fluorine along +x
-to sample a valence lobe. The electron density peaks at the neighboring Li
-site. The full BvK density has an RMS hole–electron distance of about 1.74 Å
-and an inverse participation volume of about 2.35 Å³.
+Ruiyi Zhou computed these data on ETH Euler in a rock-salt LiF primitive
+cell with a lattice constant of 4.028 Å. FHI-aims `libBSE_develop`
+(`92bc496e8b`, Slurm job `23202147`) used `defaults_2020/light`, native
+$G_0W_0$, and `force_complex_eigenvectors .true.` for the 2 × 2 × 2 k mesh.
+Upstream HGAQ/LibBSE (`ef49e803`, job `23202148`) retained three F 2p
+valence bands (4–6) and one Li 2s conduction band (7). The lowest bound
+singlet is at 9.859 eV in TDA and 9.855 eV in full BSE. ExciView
+(`a0bc679c`, job `23202150`) validated the exported orbital densities and
+Bloch phases. The same jobs also validated a 3 × 3 × 3 LiF run with three
+valence and two conduction bands and a 16³ primitive grid (48³ BvK).
+
+`input/` contains the 94 Euler files needed for offline analysis,
+including 73 orbital and validation cubes, quasiparticle energies, and
+TDA and full-BSE amplitudes. Trailing whitespace was trimmed from the text
+exports for Git. The numerical records and binary KS export are unchanged.
 
 ```sh
 python examples/conditional_density/run.py /tmp/exciview-lif
-exciview-conditional validate examples/conditional_density/input --json
+exciview-conditional validate examples/conditional_density/input \
+  --orbitals examples/conditional_density/input/aims_export --producer libbse --json
 ```
 
-The runner writes `conditional-density.json`, `conditional-density.npz`, and
-`conditional-density.cube`. The JSON and NPZ describe the full normalized BvK
-probability density in Å⁻³. The cube shows one primitive cell around the hole
-in bohr⁻³. Open it in VESTA, VMD, or ChimeraX and start with an isovalue of
-0.015 bohr⁻³. The cube retains the full density's scale within the crop.
+The runner validates the producer and writes `conditional-density.json`,
+`conditional-density.npz`, and `conditional-density.cube` for TDA
+singlet state 0. At the F nucleus (`--atom 2`) the valence orbital weight
+is negligible and the nodal guard rejects the calculation. The runner
+uses `--offset 0.25 0 0` in Å to place the hole on an F 2p lobe. The RMS
+hole–electron distance is about 2.46 Å.
 
-`build_input.py` reconstructs the independently authored Gaussian Bloch sums,
-LibBSE text files, and validation inputs. These synthetic inputs and expected
-results are licensed under the [BSD 3-Clause License](../../LICENSE). This is
-the offline Stage 2 baseline. Stage 4.5 will refresh the LiF showcase with
-real ETH Euler data from FHI-aims `libBSE_develop` → LibBSE → ExciView.
+The 8³ primitive grid gives a 16³ Born–von Karman (BvK) grid. The JSON and
+NPZ describe the normalized density on the full BvK grid in Å⁻³. The
+cube uses bohr⁻³ and spans 2 × 2 × 2 primitive cells around the hole.
+Open it in VESTA, VMD, or ChimeraX and start with an isovalue of
+0.003 bohr⁻³.

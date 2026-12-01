@@ -9,10 +9,12 @@ from pathlib import Path
 import numpy as np
 from ase.units import Bohr
 
+from exciview.analysis.conditional import compute_conditional_density, load_conditional_state
 from exciview.io.cube_tools import read_cube_grid, read_cube_grid_fast
 
 
 ROOT = Path(__file__).resolve().parents[1]
+LIF = ROOT / "examples" / "conditional_density"
 
 
 class ExampleTests(unittest.TestCase):
@@ -61,23 +63,24 @@ class ExampleTests(unittest.TestCase):
             )
 
     def test_conditional_density_example_matches_localized_lif_reference(self):
-        example = ROOT / "examples" / "conditional_density"
         with tempfile.TemporaryDirectory() as temporary:
-            subprocess.run([sys.executable, str(example / "run.py"), temporary], check=True,
-                           capture_output=True, text=True, timeout=10)
+            subprocess.run([sys.executable, str(LIF / "run.py"), temporary], check=True, timeout=10)
             actual = Path(temporary) / "conditional-density"
-            expected = example / "expected" / "conditional-density"
+            expected = LIF / "expected" / "conditional-density"
             with np.load(actual.with_suffix(".npz"), allow_pickle=False) as new, np.load(
                 expected.with_suffix(".npz"), allow_pickle=False
             ) as old:
                 self.assertEqual(set(new.files), set(old.files))
                 for key in old.files:
-                    np.testing.assert_allclose(new[key], old[key], rtol=1e-12, atol=1e-14)
+                    np.testing.assert_allclose(new[key], old[key], rtol=1e-12, atol=1e-12)
                 integral = new["density"].mean() * abs(np.linalg.det(new["cell_angstrom"]))
                 self.assertAlmostEqual(integral, 1, delta=1e-12)
                 self.assertEqual(set(new["atom_numbers"]), {3, 9})
             new_json, old_json = (json.loads(path.with_suffix(".json").read_text())
                                   for path in (actual, expected))
+            self.assertLess(new_json["parseval_relative_error"], 1e-12)
+            self.assertAlmostEqual(new_json["normalized_integral"], 1, delta=1e-12)
+            self.assertAlmostEqual(new_json["descriptors"]["rms_radius_angstrom"], 2.46, delta=0.01)
             for manifest, prefix in ((new_json, actual), (old_json, expected)):
                 self.assertEqual(manifest["arrays"].pop("sha256"), hashlib.sha256(
                     prefix.with_suffix(".npz").read_bytes()
@@ -86,19 +89,41 @@ class ExampleTests(unittest.TestCase):
                         "parseval_relative_error", "cell_average_integral_angstrom_inv3"):
                 np.testing.assert_allclose(new_json.pop(key), old_json.pop(key), atol=1e-12, rtol=1e-12)
             new_descriptors, old_descriptors = (doc.pop("descriptors") for doc in (new_json, old_json))
+            centroid_key = "centroid_shift_angstrom"
+            np.testing.assert_allclose(new_descriptors.pop(centroid_key), old_descriptors.pop(centroid_key),
+                                       atol=1e-14, rtol=0)
             for key, value in old_descriptors.items():
                 np.testing.assert_allclose(new_descriptors[key], value, rtol=1e-12, atol=1e-12)
             self.assertEqual(new_json, old_json)
             density, header = read_cube_grid_fast(actual.with_suffix(".cube"))
-            old_density, _ = read_cube_grid_fast(expected.with_suffix(".cube"))
-            np.testing.assert_allclose(density, old_density, atol=1e-14, rtol=1e-12)
-            self.assertEqual(density.shape, (8, 8, 8))
+            old_density, old_header = read_cube_grid_fast(expected.with_suffix(".cube"))
+            np.testing.assert_allclose(density, old_density, atol=1e-12, rtol=1e-12)
+            for key in ("origin_angstrom", "voxel_vectors_angstrom", "atom_positions_angstrom"):
+                np.testing.assert_allclose(getattr(header, key), getattr(old_header, key),
+                                           atol=1e-12, rtol=1e-12)
+            np.testing.assert_array_equal(header.atom_numbers, old_header.atom_numbers)
+            self.assertEqual(density.shape, (16, 16, 16))
             self.assertIn("density_unit=bohr^-3", header.comments)
-            li = header.atom_positions_angstrom[header.atom_numbers == 3][0]
-            li_grid = np.rint((li - header.origin_angstrom)
-                              @ np.linalg.inv(header.voxel_vectors_angstrom)).astype(int)
-            self.assertGreater(density[tuple(li_grid)], 0.90 * density.max())
             self.assertLess(int(np.count_nonzero(density > 0.2 * density.max())), density.size // 8)
+
+    def test_real_lif_nodal_guard_full_bse_and_fixed_electron(self):
+        source = LIF / "input"
+        orbitals = source / "aims_export"
+        tda = load_conditional_state(source, 0, spin="singlet", bse_mode="tda", v_start=4, c_start=7)
+        with self.assertRaisesRegex(ValueError, "Fixed position has negligible orbital weight"):
+            compute_conditional_density(tda, orbitals, fix_particle="hole", atom_index=2)
+        full = load_conditional_state(source, 0, spin="singlet", bse_mode="full", v_start=4, c_start=7)
+        for exciton, particle, atom, offset in ((full, "hole", 2, (0.25, 0, 0)),
+                                                (tda, "electron", 1, None)):
+            with self.subTest(mode=exciton.bse_approximation, particle=particle):
+                result = compute_conditional_density(
+                    exciton, orbitals, fix_particle=particle, atom_index=atom, offset=offset
+                )
+                report = result["document"]
+                self.assertEqual(report["bse_approximation"], exciton.bse_approximation)
+                self.assertEqual(report["fix_particle"], particle)
+                self.assertLess(report["parseval_relative_error"], 1e-12)
+                self.assertAlmostEqual(report["normalized_integral"], 1, delta=1e-12)
 
 
 if __name__ == "__main__":

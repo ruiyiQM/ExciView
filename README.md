@@ -82,7 +82,7 @@ exciview-spectrum RUN_DIRECTORY spectrum.csv \
 
 ## Examples and golden validation
 
-Three independently authored examples run offline and include expected outputs.
+Three examples run offline and include expected outputs.
 
 ```sh
 python examples/mulliken/run.py /tmp/exciview-mgo-mulliken
@@ -90,7 +90,13 @@ python examples/average_density/run.py /tmp/exciview-mgo-density
 python examples/conditional_density/run.py /tmp/exciview-lif
 ```
 
-The MgO average-density example contains spatially varying 24³ hole and electron cubes. The LiF example fixes a hole near fluorine and visualizes a localized electron density. Both example READMEs document isovalues. [Average density](examples/average_density/) · [Conditional density](examples/conditional_density/)
+The synthetic MgO average-density example contains spatially varying 24³
+hole and electron cubes. The rock-salt LiF example uses Ruiyi Zhou's
+2 × 2 × 2 ETH Euler calculation with FHI-aims `libBSE_develop`, native
+$G_0W_0$, and upstream HGAQ/LibBSE. It shows the lowest bound LiF singlet
+(9.859 eV in TDA, 9.855 eV in full BSE) with the hole fixed 0.25 Å along
++x from fluorine, beyond the node at its nucleus. Both example READMEs
+document isovalues. [Average density](examples/average_density/) · [Conditional density](examples/conditional_density/)
 
 The tiny machine-only format fixture lives under `tests/fixtures`:
 

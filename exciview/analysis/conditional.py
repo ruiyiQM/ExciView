@@ -307,21 +307,22 @@ def conditional_descriptors(density, origin, cell, fixed_position, *,
     neighbors = np.array(list(product((-1, 0, 1), repeat=3))) @ cell
     mean2, mean, centroid = 0.0, 0.0, np.zeros(3)
     # Restrict the MIC workspace even when the supercell has millions of voxels.
-    for start in range(0, density.size, 65536):
-        ids = np.arange(start, min(density.size, start + 65536))
+    for start in range(0, density.size, 16384):
+        ids = np.arange(start, min(density.size, start + 16384))
         fraction = np.array(np.unravel_index(ids, density.shape)).T / shape + offset
         if periodic:
             fraction -= np.rint(fraction)
         displacement = fraction @ cell
-        squared = np.einsum("ij,ij->i", displacement, displacement)
         if periodic:
-            wrapped = displacement.copy()
-            for shift in neighbors:
-                candidate = wrapped + shift
-                distance2 = np.einsum("ij,ij->i", candidate, candidate)
-                closer = distance2 < squared
-                displacement[closer] = candidate[closer]
-                squared[closer] = distance2[closer]
+            displacements = displacement[:, None, :] + neighbors
+            d2 = np.einsum("...i,...i->...", displacements, displacements)
+            min_d2 = d2.min(axis=-1, keepdims=True)
+            # Average only the displacement so boundary ties preserve inversion symmetry.
+            tied = d2 <= min_d2 + np.maximum(1e-12, 1e-12 * min_d2)
+            displacement = (displacements * tied[..., None]).sum(axis=-2) / tied.sum(axis=-1, keepdims=True)
+            squared = min_d2[:, 0]
+        else:
+            squared = np.einsum("ij,ij->i", displacement, displacement)
         mass = density.flat[ids] * dv
         mean2 += float(mass @ squared)
         mean += float(mass @ np.sqrt(squared))
@@ -785,9 +786,13 @@ def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,
         bz, bands = data / "bz_sampling_out", data / "band_out"
         mesh, points = _read_k_grid(bz)
         _, last_band = _band_out_index(bands, math.prod(mesh))
-        vectors = sorted(data.glob("KS_eigenvector_*.dat"))
+        binary_vectors = sorted(path for path in data.glob("KS_eigenvector_*.dat") if path.is_file())
+        text_vectors = sorted(path for path in data.glob("KS_eigenvector_*.txt") if path.is_file())
+        if binary_vectors and text_vectors:
+            raise ValueError("Cannot mix LibRPA KS_eigenvector_*.dat and KS_eigenvector_*.txt files.")
+        vectors = binary_vectors or text_vectors
         if not vectors:
-            raise ValueError("No LibRPA KS_eigenvector_*.dat files to hash.")
+            raise ValueError("No LibRPA KS_eigenvector_*.dat or KS_eigenvector_*.txt files to hash.")
         sources = [bz, bands, *vectors]
         if libinput.is_file():
             sources.append(libinput)
