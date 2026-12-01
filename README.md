@@ -7,7 +7,7 @@
 
 [Workflow](#workflow) &middot; [Capabilities](#capabilities) &middot; [Quick Start](#quick-start) &middot; [Examples](#examples) &middot; [Documentation](#documentation)
 
-Bethe–Salpeter equation (BSE) exciton wavefunction analysis for **FHI-aims** and **HGAQ/LibBSE** — from broadened optical spectra and reciprocal-space weights to coherent real-space conditional densities. Use ExciView standalone or via the release-pinned subtree on the [HGAQ/LibBSE `exciview` branch](https://github.com/HGAQ/LibBSE/tree/exciview/examples/09_libbse_exciview_analysis).
+Bethe–Salpeter equation (BSE) exciton wavefunction analysis for **FHI-aims** and **HGAQ/LibBSE** — from broadened optical spectra and reciprocal-space weights to coherent real-space conditional densities. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://ruiyiqm.github.io/ExciView/assets/v2/lif-conditional-hero-dark.png" />
@@ -57,7 +57,7 @@ python -m unittest discover -s tests
 
 - **Editable or GitHub install:** `python -m pip install -e .` or `python -m pip install git+https://github.com/ruiyiQM/ExciView.git`
 - **NumPy-only** (LibBSE import and conditional density without SciPy/ASE): `python -m pip install numpy && python -m pip install --no-deps .`
-- **Inside HGAQ/LibBSE (`exciview` branch):** `bash examples/09_libbse_exciview_analysis/run_examples.sh` (pass `--numpy-only` for LiF conditional density only)
+- **Inside HGAQ/LibBSE:** `bash examples/09_libbse_exciview_analysis/run_examples.sh` (pass `--numpy-only` for LiF conditional density only)
 - **Native FHI-aims ELSI walkthrough** (`tests/fixtures/synthetic_periodic` — in interactive `exciview`, select state `0` and menu `5`, which is read-only and requires no orbital cubes, then `0` to exit):
 
 ```sh
