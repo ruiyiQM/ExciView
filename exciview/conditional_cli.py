@@ -61,6 +61,7 @@ def main(argv=None):
     run.add_argument("--write-cube", nargs="?", const=True, default=False, metavar="PATH")
     run.add_argument("--cube-output-unit", choices=("bohr^-3", "angstrom^-3"), default="bohr^-3")
     run.add_argument("--crop-cells", nargs=3, type=int)
+    run.add_argument("--crop-only", action="store_true", help="Store only the --crop-cells window in the NPZ")
     run.add_argument("--save-wavefunction", action="store_true")
     run.add_argument("--legacy-npz-only", action="store_true")
     run.add_argument("--source-root", help="Root for resolving the source files hashed in an archive")
@@ -113,6 +114,7 @@ def main(argv=None):
                 atom_index=args.atom, offset=args.offset, geometry=args.geometry,
                 cube_unit=args.cube_unit, output_prefix=prefix, write_cube=args.write_cube,
                 cube_output_unit=args.cube_output_unit, crop_cells=args.crop_cells,
+                crop_npz=args.crop_only,
                 save_wavefunction=args.save_wavefunction, legacy_npz_only=args.legacy_npz_only,
                 source_root=args.source_root, min_node_ratio=args.min_node_ratio, force=args.force,
                 check_orbital_norm=args.check_orbital_norm, allow_unverified_gauge=args.allow_unverified_gauge,

@@ -20,7 +20,7 @@ def parse_bse_transition_dipoles(filename):
 
     energies_eV = data[:, 0]
     dipoles = data[:, [1, 4, 7]] + 1j * data[:, [2, 5, 8]]
-    if not np.allclose(np.abs(dipoles), data[:, [3, 6, 9]], rtol=0, atol=2e-6):
+    if not np.allclose(np.abs(dipoles), data[:, [3, 6, 9]], rtol=1e-5, atol=2e-6):
         raise ValueError("Inconsistent BSE transition-dipole magnitudes.")
     return energies_eV, dipoles
 

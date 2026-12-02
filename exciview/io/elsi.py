@@ -59,6 +59,9 @@ def _read_values(file, count, endian, is_complex):
 
 def read_elsi_state(filename, state_index):
     """Read one zero-based state column from an ELSI CSC file."""
+    if isinstance(state_index, bool) or not isinstance(state_index, (int, np.integer)):
+        raise ValueError("ELSI state index must be an integer.")
+    state_index = int(state_index)
     from scipy.sparse import csc_matrix
 
     with open(filename, "rb") as file:

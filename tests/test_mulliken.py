@@ -33,6 +33,29 @@ def write_mulliken(path, point, populations):
 
 
 class MullikenTests(unittest.TestCase):
+    def test_many_atoms_allow_accumulated_decimal_roundoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            state = make_exciton()
+            snippet = directory / "mulliken_snippet.in"
+            generate_mulliken_inputs(state, 1.0, snippet)
+            count = 301
+            rounded = round(1 / count, 7)
+            self.assertGreater(rounded * count - 1, 1e-5)
+            populations = {band: {atom: (rounded, [rounded, 0]) for atom in range(1, count + 1)}
+                           for band in (2, 3)}
+            pattern = str(directory / "bandmlk{:04d}.out")
+            for index, point in enumerate(((0, 0, 0), (0.5, 0, 0)), 1001):
+                write_mulliken(pattern.format(index), point, populations)
+            report = analyze_mulliken_output(state, pattern, 1001, snippet,
+                                             output_file=directory / "analysis.dat")
+            self.assertAlmostEqual(report["hole_population_sum"], rounded * count)
+            populations[2][1] = (rounded + 0.0002, [rounded + 0.0002, 0])
+            write_mulliken(pattern.format(1001), (0, 0, 0), populations)
+            with self.assertRaisesRegex(ValueError, "do not sum to one"):
+                analyze_mulliken_output(state, pattern, 1001, snippet,
+                                        output_file=directory / "bad.dat")
+
     def test_retained_mass_mapping_and_fail_closed_population_analysis(self):
         with tempfile.TemporaryDirectory() as directory_name:
             directory = Path(directory_name)

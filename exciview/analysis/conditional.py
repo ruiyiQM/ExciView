@@ -10,7 +10,7 @@ import tempfile
 import warnings
 from collections.abc import Sequence
 from contextlib import ExitStack
-from itertools import product
+from itertools import chain, product
 from pathlib import Path
 from typing import Optional
 
@@ -21,6 +21,8 @@ from ..data import ExcitonState
 from ..io import parse_bse_transition_dipoles
 from ..io.cube_tools import (
     BOHR_TO_ANGSTROM,
+    _crop_atoms,
+    _crop_window,
     read_cube_grid_fast,
     read_cube_origin_fast,
     replicated_cube_atoms,
@@ -41,7 +43,7 @@ from ..results import _publish_files, sha256_file, write_result_bundle
 from ..run import RunMetadata, _read_aims_output
 
 
-_CELL_ATOL = 1e-4
+_ATOM_ATOL = 1e-4
 _GRID_ATOL = 2e-6
 _CUBE_NAME = re.compile(
     r"(?:^|_)eigenstate(?P<part>_imag|_density)?_(?P<band>\d+)"
@@ -65,10 +67,17 @@ def _integer_triplet(values, name: str) -> np.ndarray:
 
 
 def _position(values, name: str) -> np.ndarray:
-    values = np.asarray(values, dtype=float)
+    values = np.asarray(values)
+    if values.dtype.kind == "U":
+        values = np.char.replace(np.char.replace(values, "D", "E"), "d", "e")
+    values = values.astype(float)
     if values.shape != (3,) or not np.isfinite(values).all():
         raise ValueError(f"{name} must contain three finite Cartesian coordinates.")
     return values
+
+
+def _cell_atol(shape):
+    return max(1e-4, 2e-6 * BOHR_TO_ANGSTROM * max(shape))
 
 
 def canonical_kpoints(kpoints, kmesh, *, atol: float = 1e-5) -> tuple[np.ndarray, np.ndarray]:
@@ -151,9 +160,10 @@ def _read_geometry(path):
         if fields and fields[0] == "lattice_vector":
             vectors.append(_position(fields[1:], "Lattice vector"))
         if fields and fields[0] in ("atom", "atom_frac"):
-            if len(fields) != 5 or fields[4] not in _ELEMENTS[1:]:
+            element = re.match(r"^([A-Z][a-z]?)(?:$|[^a-z])", fields[4]) if len(fields) == 5 else None
+            if element is None or element[1] not in _ELEMENTS[1:]:
                 raise ValueError(f"Invalid atom in {path}: {line}")
-            atoms.append((fields[0], _position(fields[1:4], "Atom"), _ELEMENTS.index(fields[4])))
+            atoms.append((fields[0], _position(fields[1:4], "Atom"), _ELEMENTS.index(element[1])))
     cell = None
     if vectors:
         cell = np.asarray(vectors)
@@ -174,7 +184,7 @@ def _check_scalar_directory(directory):
         for line in control.read_text().splitlines():
             words = line.partition("#")[0].lower().split()
             if (words[:1] in (["include_spin_orbit"], ["out_cube_soc"])
-                    and words[1:] != [".false."]):
+                    and words[1:] not in ([".false."], ["false"])):
                 raise ValueError("SOC orbital cubes are unsupported.")
             if words[:2] == ["spin", "collinear"]:
                 raise ValueError("Conditional density requires nspin=1.")
@@ -222,8 +232,12 @@ class OrbitalCubeStore:
                 raise ValueError("Conditional density requires nspin=1.")
             key = k, band, match["part"] or ""
             self.files.setdefault(key, []).append(path)
-            self.headers[path] = read_cube_origin_fast(path)
         self.lattice = lattice
+
+    def _get_header(self, path):
+        if path not in self.headers:
+            self.headers[path] = read_cube_origin_fast(path)
+        return self.headers[path]
 
     def select_grid(self, k_bands):
         """Choose a common primitive origin for the required orbital set."""
@@ -237,8 +251,8 @@ class OrbitalCubeStore:
         reference = min(keys, key=lambda key: len(self.files[key]))
         candidates = []
         for path in self.files[reference]:
-            origin, cell, shape, spacing, _ = self.headers[path]
-            if self.periodic and not np.allclose(cell, self.lattice, atol=_CELL_ATOL, rtol=0):
+            origin, cell, shape, spacing, _ = self._get_header(path)
+            if self.periodic and not np.allclose(cell, self.lattice, atol=_cell_atol(shape), rtol=0):
                 continue
             if all(self.at_origin(key, origin) for key in parts):
                 candidates.append((origin, cell, shape, spacing))
@@ -254,20 +268,20 @@ class OrbitalCubeStore:
 
     def at_origin(self, key, origin):
         paths = [path for path in self.files.get(key, ())
-                 if np.allclose(self.headers[path][0], origin, atol=_GRID_ATOL, rtol=0)]
+                 if np.allclose(self._get_header(path)[0], origin, atol=_GRID_ATOL, rtol=0)]
         if len(paths) > 1:
             raise ValueError(f"Duplicate orbital cubes at the same origin: {paths[0]}, {paths[1]}")
         return paths[0] if paths else None
 
     def read_grid(self, path, *, reference_atoms: bool = True):
         grid, header = read_cube_grid_fast(path)
-        expected_origin = self.headers[path][0]
+        expected_origin = self._get_header(path)[0]
         if (header.shape != self.shape
                 or not np.allclose(header.origin_angstrom, expected_origin, atol=_GRID_ATOL, rtol=0)
                 or not np.allclose(header.voxel_vectors_angstrom, self.header_spacing,
                                    atol=_GRID_ATOL, rtol=0)
                 or (self.periodic and not np.allclose(
-                    header.cell_angstrom, self.lattice, atol=_CELL_ATOL, rtol=0))):
+                    header.cell_angstrom, self.lattice, atol=_cell_atol(header.shape), rtol=0))):
             raise ValueError(f"Inconsistent orbital cube grid: {path}")
         atoms = header.atom_numbers, header.atom_positions_angstrom
         if self.geometry_atoms is not None:
@@ -278,7 +292,7 @@ class OrbitalCubeStore:
             if self.periodic:
                 fractional = displacement @ np.linalg.inv(self.cell)
                 displacement -= np.rint(fractional) @ self.cell
-            if np.any(np.linalg.norm(displacement, axis=1) > _CELL_ATOL):
+            if np.any(np.linalg.norm(displacement, axis=1) > _ATOM_ATOL):
                 raise ValueError(f"Orbital cube atom positions differ from geometry.in: {path}")
         elif reference_atoms:
             if self.atoms is None:
@@ -350,6 +364,62 @@ def _minkowski_reduce_cell(cell):
         transform[2] -= a * transform[0] + b * transform[1]
 
 
+_MOMENT_BLOCK = 4096
+
+
+class _DensityMoments:
+    def __init__(self, shape, origin, cell, fixed, periodic, dv):
+        self.shape, self.cell, self.dv = shape, cell, dv
+        self.offset = origin - fixed
+        self.periodic = periodic
+        self.raw = self.square = self.mean = self.mean2 = 0.0
+        self.centroid = np.zeros(3)
+        if periodic:
+            self.basis, _ = _minkowski_reduce_cell(cell)
+            self.inverse = np.linalg.inv(self.basis)
+            self.lengths2 = np.einsum("ij,ij->i", self.basis, self.basis)
+            correlations = (self.basis @ self.basis.T) / np.sqrt(self.lengths2[:, None] * self.lengths2)
+            self.orthogonal = np.max(np.abs(np.triu(correlations, k=1))) < 1e-12
+            if not self.orthogonal:
+                self.neighbors = np.array(list(product((-1, 0, 1), repeat=3))) @ self.basis
+
+    def add(self, values, ids):
+        voxel_fraction = np.array(np.unravel_index(ids, self.shape)).T / self.shape
+        displacement = voxel_fraction @ self.cell + self.offset
+        if self.periodic:
+            fraction = displacement @ self.inverse
+            f = fraction - np.rint(fraction)
+            if self.orthogonal:
+                squared = (f * f) @ self.lengths2
+                tol = np.maximum(1e-12, 1e-12 * squared)
+                tied = (1.0 - 2.0 * np.abs(f)) * self.lengths2 <= tol[:, None]
+                displacement = np.where(tied, 0.0, f) @ self.basis
+            else:
+                images = (f @ self.basis)[:, None, :] + self.neighbors
+                d2 = np.einsum("...i,...i->...", images, images)
+                min_d2 = d2.min(axis=-1, keepdims=True)
+                # Average only the displacement so boundary ties preserve inversion symmetry.
+                tied = d2 <= min_d2 + np.maximum(1e-12, 1e-12 * min_d2)
+                displacement = (images * tied[..., None]).sum(axis=-2) / tied.sum(axis=-1, keepdims=True)
+                squared = min_d2[:, 0]
+        else:
+            squared = np.einsum("ij,ij->i", displacement, displacement)
+        mass = values * self.dv
+        self.raw += float(mass.sum())
+        self.square += float(np.vdot(values, values) * self.dv)
+        self.mean2 += float(mass @ squared)
+        self.mean += float(mass @ np.sqrt(squared))
+        self.centroid += mass @ displacement
+
+    def descriptors(self, normalization):
+        return {
+            "rms_radius_angstrom": math.sqrt(self.mean2 / normalization),
+            "mean_distance_angstrom": self.mean / normalization,
+            "centroid_shift_angstrom": (self.centroid / normalization).tolist(),
+            "inverse_participation_volume_angstrom3": normalization**2 / self.square,
+        }
+
+
 def conditional_descriptors(density, origin, cell, fixed_position, *,
                             periodic: bool = True) -> dict:
     """Compute moments and participation volume of a normalized Cartesian density."""
@@ -361,54 +431,117 @@ def conditional_descriptors(density, origin, cell, fixed_position, *,
             or np.any(density < 0) or cell.shape != (3, 3)
             or not np.isfinite(cell).all() or np.linalg.det(cell) == 0):
         raise ValueError("Descriptors require a finite density and an invertible cell.")
-    shape = np.array(density.shape)
     dv = abs(np.linalg.det(cell)) / density.size
-    total = float(density.sum())
-    if not math.isclose(total * dv, 1.0, rel_tol=1e-11):
+    if not math.isclose(float(density.sum()) * dv, 1.0, rel_tol=1e-11):
         raise ValueError("Descriptors require a normalized density.")
-    offset = origin - fixed
-    if periodic:
-        basis, _ = _minkowski_reduce_cell(cell)
-        basis_inverse = np.linalg.inv(basis)
-        lengths2 = np.einsum("ij,ij->i", basis, basis)
-        correlations = (basis @ basis.T) / np.sqrt(lengths2[:, None] * lengths2)
-        orthogonal = np.max(np.abs(np.triu(correlations, k=1))) < 1e-12
-        if not orthogonal:
-            neighbors = np.array(list(product((-1, 0, 1), repeat=3))) @ basis
-    mean2, mean, centroid = 0.0, 0.0, np.zeros(3)
-    # Restrict the MIC workspace even when the supercell has millions of voxels.
-    for start in range(0, density.size, 16384):
-        ids = np.arange(start, min(density.size, start + 16384))
-        voxel_fraction = np.array(np.unravel_index(ids, density.shape)).T / shape
-        displacement = voxel_fraction @ cell + offset
-        if periodic:
-            fraction = displacement @ basis_inverse
-            f = fraction - np.rint(fraction)
-            if orthogonal:
-                squared = (f * f) @ lengths2
-                tol = np.maximum(1e-12, 1e-12 * squared)
-                tied = (1.0 - 2.0 * np.abs(f)) * lengths2 <= tol[:, None]
-                displacement = np.where(tied, 0.0, f) @ basis
+    moments = _DensityMoments(density.shape, origin, cell, fixed, periodic, dv)
+    for start in range(0, density.size, _MOMENT_BLOCK):
+        stop = min(density.size, start + _MOMENT_BLOCK)
+        moments.add(density.flat[start:stop], np.arange(start, stop))
+    return moments.descriptors(1.0)
+
+
+def _phi_chunks(nk, shape):
+    nx, ny, nz = shape
+    ranges = np.array_split(np.arange(nx), min(nx, 8))
+    return [np.empty((nk, len(indices), ny, nz), dtype=complex) for indices in ranges]
+
+
+def _bvk_slabs(chunks, indices, mesh, shape, fix_particle):
+    """Yield one interleaved x plane per translation at each primitive x coordinate."""
+    _, ny, nz = shape
+    mx, my, mz = mesh
+    grid = np.empty((*mesh, ny, nz), dtype=complex)
+    planes = np.empty((mx, my * ny, mz * nz), dtype=complex)
+    scatter = tuple(indices.T)
+    rx_src, ry_src, rz_src = [(np.arange(m) - m // 2) % m for m in mesh]
+    nk = math.prod(mesh)
+    ix = 0
+    for c in range(len(chunks)):
+        chunk = chunks[c]
+        chunks[c] = None
+        for i in range(chunk.shape[1]):
+            grid[scatter] = chunk[:, i]
+            if nk == 1:
+                transformed = grid
+            elif fix_particle == "hole":
+                transformed = np.fft.ifftn(grid, axes=(0, 1, 2))
+                transformed *= nk
             else:
-                images = (f @ basis)[:, None, :] + neighbors
-                d2 = np.einsum("...i,...i->...", images, images)
-                min_d2 = d2.min(axis=-1, keepdims=True)
-                # Average only the displacement so boundary ties preserve inversion symmetry.
-                tied = d2 <= min_d2 + np.maximum(1e-12, 1e-12 * min_d2)
-                displacement = (images * tied[..., None]).sum(axis=-2) / tied.sum(axis=-1, keepdims=True)
-                squared = min_d2[:, 0]
+                transformed = np.fft.fftn(grid, axes=(0, 1, 2))
+            for rx, ry, rz in np.ndindex(*mesh):
+                planes[rx, ry * ny:(ry + 1) * ny, rz * nz:(rz + 1) * nz] = (
+                    transformed[rx_src[rx], ry_src[ry], rz_src[rz]]
+                )
+            del transformed
+            yield ix, chunk.shape[1] if i == 0 else 0, planes
+            ix += 1
+        del chunk
+
+
+class _CroppedDensity:
+    """Keep a cell-aligned window while accumulating full-space observables."""
+
+    def __init__(self, origin, cell, shape, mesh, crop, fixed, periodic, dv):
+        start, self.origin = _crop_window(origin, cell, mesh, crop, fixed)
+        self.cell = crop[:, None] * cell
+        self.density = np.empty(tuple(crop * shape), dtype=float)
+        self.nx = shape[0]
+        full_shape = tuple(np.asarray(mesh) * shape)
+        self.moments = _DensityMoments(full_shape, origin, np.asarray(mesh)[:, None] * cell,
+                                       fixed, periodic, dv)
+        self.x_cells = np.full(mesh[0], -1)
+        self.x_cells[(start[0] + np.arange(crop[0])) % mesh[0]] = np.arange(crop[0])
+        self.yz = np.ix_(*[(start[i] * shape[i] + np.arange(crop[i] * shape[i])) % full_shape[i]
+                           for i in (1, 2)])
+
+    def add(self, ix, planes):
+        for rx, plane in enumerate(planes):
+            target = self.x_cells[rx]
+            if target >= 0:
+                self.density[target * self.nx + ix] = plane[self.yz]
+            flat = plane.ravel()
+            offset = (rx * self.nx + ix) * len(flat)
+            for start in range(0, len(flat), _MOMENT_BLOCK):
+                stop = min(len(flat), start + _MOMENT_BLOCK)
+                self.moments.add(flat[start:stop], offset + np.arange(start, stop))
+
+
+def _accumulate_bvk(chunks, indices, mesh, shape, fix_particle, *,
+                    density=None, amplitude=None, cropped=None):
+    """Accumulate one state's squared amplitude with at most one output density."""
+    rho_chunks = []
+    planes_shape = (mesh[0], mesh[1] * shape[1], mesh[2] * shape[2])
+    rho = np.empty(planes_shape, dtype=float)
+    square = np.empty_like(rho)
+    for ix, width, planes in _bvk_slabs(chunks, indices, mesh, shape, fix_particle):
+        np.square(planes.real, out=rho)
+        np.square(planes.imag, out=square)
+        rho += square
+        if amplitude is not None:
+            amplitude[ix::shape[0]] = planes
+        if cropped is not None:
+            cropped.add(ix, rho)
+        elif density is not None:
+            density[ix::shape[0]] += rho
         else:
-            squared = np.einsum("ij,ij->i", displacement, displacement)
-        mass = density.flat[ids] * dv
-        mean2 += float(mass @ squared)
-        mean += float(mass @ np.sqrt(squared))
-        centroid += mass @ displacement
-    return {
-        "rms_radius_angstrom": math.sqrt(mean2),
-        "mean_distance_angstrom": mean,
-        "centroid_shift_angstrom": centroid.tolist(),
-        "inverse_participation_volume_angstrom3": 1.0 / float(np.vdot(density, density) * dv),
-    }
+            if width:
+                rho_chunks.append(np.empty((width, *planes_shape), dtype=float))
+                chunk_start = ix
+            rho_chunks[-1][ix - chunk_start] = rho
+    if cropped is not None:
+        return cropped.density
+    if density is None:
+        density = np.empty(tuple(np.asarray(mesh) * shape), dtype=float)
+        ix = 0
+        for c in range(len(rho_chunks)):
+            chunk = rho_chunks[c]
+            rho_chunks[c] = None
+            for plane in chunk:
+                density[ix::shape[0]] = plane
+                ix += 1
+            del plane, chunk
+    return density
 
 
 def _verified_provenance(exciton, source_root, provenance):
@@ -533,6 +666,11 @@ def _degenerate_state_ids(exciton, tolerance):
             energies, _ = parse_bse_transition_dipoles(dipoles)
     if energies is None:
         return None
+    state_ids = getattr(metadata, "state_ids", None)
+    if state_ids is not None:
+        row = metadata.state_row(exciton.id)
+        matches = np.flatnonzero(np.abs(energies - energies[row]) <= tolerance)
+        return tuple(sorted(state_ids[i] for i in matches))
     if exciton.id >= len(energies):
         raise ValueError("Selected state is outside the excitation energy table.")
     return tuple(int(i) for i in np.flatnonzero(np.abs(energies - energies[exciton.id]) <= tolerance))
@@ -548,12 +686,65 @@ def resolve_degenerate_states(exciton, *, degeneracy_tol_ev=None):
     return (exciton.id,)
 
 
+def _contract_primitive_chunks(x, y, store, kpoints, fixed, fix_particle, fixed_bands, free_bands,
+                              fixed_values, read_orbital):
+    chunks = _phi_chunks(len(kpoints), store.shape)
+    acc = np.empty(store.shape, dtype=complex)
+    primitive_shape = np.asarray(store.shape)
+    parseval, average = 0.0, 0.0
+    for k, k_frac in enumerate(kpoints):
+        corners, factors = _interpolation_stencil(
+            store.origin, store.cell, k_frac, fixed, primitive_shape, store.periodic
+        )
+        x_k, y_k = x[k], None if y is None else y[k]
+        if fix_particle == "electron":
+            x_k = x_k.T
+            if y_k is not None:
+                y_k = y_k.T
+        left, right = np.empty(len(fixed_bands)), np.empty(len(free_bands))
+        fixed_grids = []
+        for i, band in enumerate(fixed_bands):
+            grid, left[i] = read_orbital(k + 1, band)
+            fixed_values[k, i] = grid[corners] @ factors
+            if y_k is not None:
+                fixed_grids.append(grid)
+        values = fixed_values[k, :len(fixed_bands)]
+        weights = (values.conj() if fix_particle == "hole" else values) @ x_k
+        acc.fill(0)
+        for i, band in enumerate(free_bands):
+            grid, right[i] = read_orbital(k + 1, band)
+            if y_k is not None:
+                fixed_values[k, len(fixed_bands) + i] = grid[corners] @ factors
+            if fix_particle == "electron":
+                np.conjugate(grid, out=grid)
+            acc += weights[i] * grid
+        amplitude_weight = np.abs(x_k)**2
+        if y_k is not None:
+            cross = fixed_values[k, len(fixed_bands):]
+            weights = y_k @ (cross.conj() if fix_particle == "hole" else cross)
+            for weight, grid in zip(weights, fixed_grids):
+                if fix_particle == "electron":
+                    np.conjugate(grid, out=grid)
+                acc += weight * grid
+            amplitude_weight += np.abs(y_k)**2
+        average += float(left @ amplitude_weight @ right)
+        parseval += float(np.vdot(acc, acc).real)
+        start = 0
+        for chunk in chunks:
+            stop = start + chunk.shape[1]
+            chunk[k] = acc[start:stop]
+            start = stop
+    dv = store.voxel_volume
+    return chunks, parseval * dv * len(kpoints), average * len(kpoints) / (dv * math.prod(store.shape))
+
+
 def compute_conditional_density(
     exciton: ExcitonState | Sequence[ExcitonState], orbitals, *, fix_particle: str = "hole",
     position=None, atom_index: Optional[int] = None, offset=None, geometry=None,
     periodic: Optional[bool] = None, cube_unit: str = "angstrom^-3/2", source_root=None,
     min_node_ratio: float = 1e-8, output_prefix=None, write_cube=False,
-    cube_output_unit: str = "bohr^-3", crop_cells=None, save_wavefunction: bool = False,
+    cube_output_unit: str = "bohr^-3", crop_cells=None, crop_npz: bool = False,
+    save_wavefunction: bool = False,
     legacy_npz_only: bool = False, force: bool = False, check_orbital_norm: bool = True,
     allow_unverified_gauge: bool = False, degeneracy_warning_tol_ev: float = 1e-4,
 ) -> dict:
@@ -567,12 +758,21 @@ def compute_conditional_density(
         raise ValueError("min_node_ratio must be finite and nonnegative.")
     if (write_cube or legacy_npz_only) and output_prefix is None:
         raise ValueError("An output prefix is required for cube or legacy NPZ output.")
-    if crop_cells is not None and not write_cube:
-        raise ValueError("--crop-cells requires --write-cube.")
+    if crop_cells is not None and not (write_cube or crop_npz):
+        raise ValueError("--crop-cells requires --write-cube or --crop-only.")
+    if crop_npz and (crop_cells is None or save_wavefunction):
+        raise ValueError("--crop-only requires --crop-cells and excludes --save-wavefunction.")
     if cube_output_unit not in ("bohr^-3", "angstrom^-3"):
         raise ValueError("Unknown cube output density unit.")
     states, source_provenance = _check_conditional_states(exciton)
+    # shortcut: multi-state crop requires full-space cross-state intensity sums for IPV;
+    # add a slab-streaming implementation if multi-state grids exceed RAM.
+    if crop_npz and len(states) > 1:
+        raise ValueError("--crop-only supports a single exciton state.")
     exciton = states[0]
+    crop = None if crop_cells is None else _integer_triplet(crop_cells, "Crop cells")
+    if crop is not None and np.any(crop > exciton.nk_grid):
+        raise ValueError("Crop cell counts cannot exceed the BvK k mesh.")
     shape = (exciton.nk, exciton.nv, exciton.nc)
     mode = exciton.bse_approximation
     xs, ys = [], []
@@ -586,8 +786,6 @@ def compute_conditional_density(
         xs.append(x)
         if y is not None:
             ys.append(y)
-    x = np.stack(xs)
-    y = np.stack(ys) if ys else None
     gauge = exciton.wavefunction_gauge
     if gauge == "first_k":
         raise ValueError("Conditional density requires the native orbital gauge. Use wavefunction_gauge native.")
@@ -630,78 +828,48 @@ def compute_conditional_density(
             raise ValueError("Atom index is outside the one-based atom range.")
         position = positions[atom_index - 1] + (0 if offset is None else _position(offset, "Offset"))
     fixed = _position(position, "Fixed position")
-    phi = np.zeros((len(states), exciton.nk, *store.shape), dtype=np.complex128)
     fixed_bands, free_bands = (vb, cb) if fix_particle == "hole" else (cb, vb)
-    fixed_values = np.empty((exciton.nk, len(fixed_bands) + (len(free_bands) if y is not None else 0)),
+    fixed_values = np.empty((exciton.nk, len(fixed_bands) + (len(free_bands) if ys else 0)),
                             dtype=np.complex128)
-    average_weight = 0.0
     norms = []
 
     def read_orbital(k, band):
         if store.geometry_atoms is None and (k, band) == (1, vb[0]):
-            grid, norm = first_grid, first_norm
+            # The electron-fixed contraction conjugates this valence grid in place.
+            grid = first_grid.copy() if fix_particle == "electron" else first_grid
+            norm = first_norm
         else:
             grid, norm = store.read_orbital(k, band)
         _check_orbital_norm(norm, k, band, check_orbital_norm)
-        norms.append(norm)
+        if state_index == 0:
+            norms.append(norm)
         return grid, norm
 
-    for k, k_frac in enumerate(native_kpoints):
-        corners, factors = _interpolation_stencil(
-            store.origin, store.cell, k_frac, fixed, np.array(store.shape), store.periodic
-        )
-        # Transpose the band indices so both modes contract fixed bands first.
-        x_k, y_k = x[:, k], None if y is None else y[:, k]
-        if fix_particle == "electron":
-            x_k = x_k.swapaxes(-1, -2)
-            if y_k is not None:
-                y_k = y_k.swapaxes(-1, -2)
-        left = np.empty(len(fixed_bands))
-        right = np.empty(len(free_bands))
-        fixed_grids = []
-        for i, band in enumerate(fixed_bands):
-            grid, left[i] = read_orbital(k + 1, band)
-            fixed_values[k, i] = grid[corners] @ factors
-            if y_k is not None:
-                fixed_grids.append(grid)
-        values = fixed_values[k, :len(fixed_bands)]
-        weights = (values.conj() if fix_particle == "hole" else values) @ x_k
-        for i, band in enumerate(free_bands):
-            grid, right[i] = read_orbital(k + 1, band)
-            if y_k is not None:
-                fixed_values[k, len(fixed_bands) + i] = grid[corners] @ factors
-            if fix_particle == "electron":
-                np.conjugate(grid, out=grid)
-            for state_index, weight in enumerate(weights[:, i]):
-                phi[state_index, k] += weight * grid
-        amplitude_weight = np.abs(x_k)**2
-        if y_k is not None:
-            cross = fixed_values[k, len(fixed_bands):]
-            weights = y_k @ (cross.conj() if fix_particle == "hole" else cross)
-            for i, grid in enumerate(fixed_grids):
-                if fix_particle == "electron":
-                    np.conjugate(grid, out=grid)
-                for state_index, weight in enumerate(weights[:, i]):
-                    phi[state_index, k] += weight * grid
-            amplitude_weight += np.abs(y_k)**2
-        average_weight += float((left @ amplitude_weight @ right).sum())
-
+    start = -(np.asarray(kmesh) // 2)
+    origin = store.origin + start @ store.cell
+    cell = np.asarray(kmesh)[:, None] * store.cell
     dv = store.voxel_volume
-    parseval_integral = float(np.vdot(phi, phi).real * dv * exciton.nk)
-    density = np.zeros(tuple(np.asarray(kmesh) * store.shape), dtype=float)
-    amplitudes = (np.empty((len(states), *density.shape), dtype=complex)
-                  if save_wavefunction and len(states) > 1 else None)
-    for state_index, primitive in enumerate(phi):
-        amplitude, start = expand_bvk_amplitude(primitive, indices, kmesh, fix_particle=fix_particle)
-        density += np.abs(amplitude)**2
-        if amplitudes is not None:
-            amplitudes[state_index] = amplitude
-        if amplitudes is not None or not save_wavefunction:
-            del amplitude
-    del primitive
-    del phi
-    raw = float(density.sum() * dv)
-    average = average_weight * exciton.nk / (dv * math.prod(store.shape))
+    full_shape = tuple(np.asarray(kmesh) * store.shape)
+    # shortcut: single-pass cube I/O retains primitive chunks (2x full density, about
+    # 2.3x peak in the benchmark); reducing that peak requires rereading cubes or binary slabs.
+    cropped = (_CroppedDensity(origin, store.cell, store.shape, kmesh, crop, fixed, store.periodic, dv)
+               if crop_npz else None)
+    amplitudes = np.empty((len(states), *full_shape), dtype=complex) if save_wavefunction else None
+    density = np.zeros(full_shape, dtype=float) if save_wavefunction else None
+    parseval_integral, average = 0.0, 0.0
+    for state_index, x in enumerate(xs):
+        y = ys[state_index] if ys else None
+        chunks, state_parseval, state_average = _contract_primitive_chunks(
+            x, y, store, native_kpoints, fixed, fix_particle, fixed_bands, free_bands,
+            fixed_values, read_orbital,
+        )
+        density = _accumulate_bvk(
+            chunks, indices, kmesh, store.shape, fix_particle, density=density, cropped=cropped,
+            amplitude=None if amplitudes is None else amplitudes[state_index],
+        )
+        parseval_integral += state_parseval
+        average += state_average
+    raw = cropped.moments.raw if cropped is not None else float(density.sum() * dv)
     eta = raw / average if average > 0 else np.nan
     if not np.isfinite(raw) or raw <= 0 or not np.isfinite(eta) or eta < min_node_ratio:
         raise ValueError("Fixed position has negligible orbital weight. Try --offset dx dy dz "
@@ -710,20 +878,22 @@ def compute_conditional_density(
     if not np.isfinite(error) or error >= 1e-11:
         raise ValueError(f"Discrete Parseval check failed (relative error {error:.3g}).")
     density /= raw
-    origin = store.origin + start @ store.cell
-    cell = np.asarray(kmesh)[:, None] * store.cell
     if store.periodic:
         numbers, positions = replicated_cube_atoms(origin, store.cell, kmesh, numbers, positions)
+    if cropped is not None:
+        origin, cell = cropped.origin, cropped.cell
+        if store.periodic:
+            numbers, positions = _crop_atoms(origin, store.cell, kmesh, crop, numbers, positions)
     arrays = dict(
         density=density, origin_angstrom=origin, cell_angstrom=cell, fixed_position_angstrom=fixed,
         fixed_orbital_values=fixed_values, kpoints=kpoints,
         atom_positions_angstrom=positions, atom_numbers=numbers, states=np.array([s.id for s in states]),
     )
-    if save_wavefunction:
-        if amplitudes is not None:
-            arrays["amplitudes"] = amplitudes
+    if amplitudes is not None:
+        if len(states) == 1:
+            arrays["amplitude"] = amplitudes[0]
         else:
-            arrays["amplitude"] = amplitude
+            arrays["amplitudes"] = amplitudes
     document = dict(
         schema_version=1,
         kind=("periodic_bse_conditional_density" if store.periodic
@@ -740,11 +910,18 @@ def compute_conditional_density(
         npz_density_unit="angstrom^-3", raw_integral_angstrom_inv3=raw,
         parseval_integral_angstrom_inv3=parseval_integral,
         cell_average_integral_angstrom_inv3=average, node_relative_weight=eta,
-        normalized_integral=float(density.sum() * dv), parseval_relative_error=error,
-        descriptors=conditional_descriptors(density, origin, cell, fixed, periodic=store.periodic),
+        normalized_integral=1.0 if cropped is not None else float(density.sum() * dv),
+        parseval_relative_error=error,
+        descriptors=(cropped.moments.descriptors(raw) if cropped is not None
+                     else conditional_descriptors(density, origin, cell, fixed, periodic=store.periodic)),
         provenance=provenance, orbital_cube_provenance=_cube_provenance(store),
         **_orbital_norm_fields(store, norms, check_orbital_norm),
     )
+    if crop is not None:
+        document["effective_crop_cells"] = crop.tolist()
+    if cropped is not None:
+        document.update(npz_cropped=True, descriptors_scope="full_bvk",
+                        cropped_density_integral=float(density.sum() * dv))
     if len(states) == 1:
         document["state"] = exciton.id
         # The default warning is optional when the producer supplies no excitation energies.
@@ -759,7 +936,7 @@ def compute_conditional_density(
     if output_prefix is not None:
         result.update(_write_outputs(
             output_prefix, arrays, document, write_cube, cube_output_unit,
-            crop_cells, kmesh, store, input_paths, legacy_npz_only, force,
+            None if crop_npz else crop, kmesh, store, input_paths, legacy_npz_only, force,
         ))
     return result
 
@@ -1055,10 +1232,10 @@ def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,
 
     for k, band in required:
         density = store.at_origin((k, band, "_density"), store.origin)
-        origins = [store.headers[path][0] for path in store.files[k, band, ""]
-                   if not np.allclose(store.headers[path][0], store.origin, atol=_GRID_ATOL, rtol=0)]
-        imag_origins = [store.headers[path][0] for path in store.files.get((k, band, "_imag"), ())
-                        if not np.allclose(store.headers[path][0], store.origin, atol=_GRID_ATOL, rtol=0)]
+        origins = [origin for path in store.files[k, band, ""]
+                   if not np.allclose(origin := store._get_header(path)[0], store.origin, atol=_GRID_ATOL, rtol=0)]
+        imag_origins = [origin for path in store.files.get((k, band, "_imag"), ())
+                        if not np.allclose(origin := store._get_header(path)[0], store.origin, atol=_GRID_ATOL, rtol=0)]
         if any(store.at_origin((k, band, ""), origin) is None for origin in imag_origins):
             raise ValueError(f"Translated imaginary cube has no real partner at k-point {k}, band {band}.")
         orbital, norm = store.read_orbital(k, band)
@@ -1072,7 +1249,7 @@ def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,
             fractional = (origin - store.origin) @ np.linalg.inv(store.cell)
             translation = np.rint(fractional)
             if not store.periodic or np.all(translation == 0) or not np.allclose(
-                origin - store.origin, translation @ store.cell, atol=_CELL_ATOL, rtol=0
+                origin - store.origin, translation @ store.cell, atol=_cell_atol(store.shape), rtol=0
             ):
                 raise ValueError("Validation cube origin is not a lattice translation of the primitive cube.")
             phase = np.exp(2j * np.pi * (exact[k - 1] @ translation))
@@ -1103,7 +1280,7 @@ def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,
     )
     if json_output is not None:
         output = Path(json_output).expanduser().absolute()
-        inputs = {*sources, *store.headers}
+        inputs = {*sources, *chain.from_iterable(store.files.values())}
         for directory in {store.directory, store.geometry.parent}:
             inputs.update(path for name in ("control.in", "aims.out")
                           if (path := directory / name).is_file())
@@ -1126,7 +1303,7 @@ def _write_outputs(prefix, arrays, document, cube, unit, crop, mesh, store, inpu
     outputs = [npz] if legacy else [npz, json_path]
     if cube_path is not None:
         outputs.append(cube_path)
-    inputs = {*input_paths, *store.headers, store.geometry}
+    inputs = {*input_paths, *chain.from_iterable(store.files.values()), store.geometry}
     if len({p.resolve() for p in outputs}) != len(outputs):
         raise ValueError("Each conditional output must have a distinct path.")
     if {p.resolve() for p in outputs} & {p.resolve() for p in inputs}:

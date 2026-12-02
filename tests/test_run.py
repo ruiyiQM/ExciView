@@ -13,6 +13,7 @@ from ase import Atoms
 from ase.io.cube import write_cube
 
 from exciview import __version__
+from exciview._constants import BOHR_TO_ANGSTROM
 from exciview.analysis.spectrum import (
     gaussian_absorption_spectrum,
     lorentzian_absorption_spectrum,
@@ -66,7 +67,9 @@ DIPOLES = """Eigenvalue(eV) Real(S_x) Imag(S_x) Abs(S_x) Real(S_y) Imag(S_y) Abs
 def write_run(directory, aims_output=AIMS_OUTPUT):
     directory = Path(directory)
     (directory / "control.in").write_text(CONTROL)
-    (directory / "geometry.in").write_text("atom 0 0 0 Si\n")
+    edge = np.cbrt(10.0) * BOHR_TO_ANGSTROM
+    cell = "".join(f"lattice_vector {x} {y} {z}\n" for x, y, z in np.eye(3) * edge)
+    (directory / "geometry.in").write_text(cell + "atom 0 0 0 Si\n")
     (directory / "aims.out").write_text(aims_output)
     (directory / "BSE_transition_dipole.dat").write_text(DIPOLES)
     header = [170915, -910910, 1, 2, 2, 2] + [0] * 10
@@ -147,6 +150,28 @@ class RunMetadataTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 RunMetadata.from_directory(directory)
 
+    def test_cross_checks_native_channel_cell_volume_soc_and_tda_energies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            with_table = AIMS_OUTPUT.replace("lowest 20\n", "lowest 20\n ELSI_STDEVP\n 2.0000004D0\n 3.0\n *****\n")
+            write_run(directory, with_table)
+            control, output = directory / "control.in", directory / "aims.out"
+            for flag in (".false.", "false"):
+                control.write_text(CONTROL + f"include_spin_orbit {flag}\n")
+                self.assertEqual(RunMetadata.from_directory(directory).bse_channel, "singlet")
+            control.write_text(CONTROL + "include_spin_orbit .true.\n")
+            with self.assertRaisesRegex(ValueError, "SOC"):
+                RunMetadata.from_directory(directory)
+            control.write_text(CONTROL)
+            for changed, message in (
+                (with_table.replace("calculating BSE singlet states", "calculating BSE triplet states"), "BSE channels"),
+                (with_table.replace("cell is : 10.0", "cell is : 10.01"), "cell volumes"),
+                (with_table.replace("2.0000004D0", "2.001D0"), "TDA eigenvalues"),
+            ):
+                with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                    output.write_text(changed)
+                    RunMetadata.from_directory(directory)
+
     def test_rejects_invalid_data_model_metadata(self):
         with self.assertRaisesRegex(ValueError, "positive integers"):
             ExcitonState(0, 2.0, 1, 1, (2, 1, 1))
@@ -174,7 +199,8 @@ class RunMetadataTests(unittest.TestCase):
                 self.assertEqual(validation_main([directory, str(manifest)]), 0)
             self.assertIn("PASS: synthetic run", output.getvalue())
 
-            (Path(directory) / "geometry.in").write_text("atom 0 0 0 C \n")
+            geometry = Path(directory) / "geometry.in"
+            geometry.write_text(geometry.read_text().replace("0 Si", "0 C "))
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 validate_run(directory, manifest)
 

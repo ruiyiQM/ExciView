@@ -12,6 +12,7 @@ from contextlib import redirect_stdout
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
 
@@ -19,8 +20,10 @@ from exciview.analysis import mulliken, reciprocal, volumetric
 from exciview.data import ExcitonState
 from exciview.io.libbse import (
     LibBSERunMetadata,
+    _read_rank_amplitudes,
     basis_identifies_aims,
     convert_libbse_to_npz,
+    main as import_main,
     read_libbse_amplitudes,
 )
 from exciview.main import main
@@ -315,6 +318,92 @@ class LibBSEIOTests(unittest.TestCase):
         write_libbse_run(self.run, [[1j]], nranks=3)
         state = ExcitonState.from_libbse(self.run, 0, 2, 3)
         self.assertEqual(state.coefficients.item(), 1j)
+
+    def test_rank_reader_preserves_real_lif_rows_and_rejects_malformed_structure(self):
+        metadata = LibBSERunMetadata.from_directory(ROOT / "examples/conditional_density/input", 4, 7)
+        expected = []
+        for path in metadata.amplitude_files_x:
+            expected.append([[complex(*map(float, token[1:-1].split(","))) for token in line.split()]
+                             for line in path.read_text().splitlines()[:metadata.nstates]])
+        expected = np.concatenate(expected, axis=1)
+        parsed = _read_rank_amplitudes(metadata.amplitude_files_x, metadata.dimension, metadata.nstates, None)
+        np.testing.assert_array_equal(parsed, expected)
+        rank, idle = self.root / "rank.dat", self.root / "idle.dat"
+        for states, truncated in ((1, ""), (2, "\n")):
+            rank.write_text("(1,0)\n" * states)
+            idle.write_text("\n\n")
+            np.testing.assert_array_equal(_read_rank_amplitudes((rank, idle), 1, states, None),
+                                          np.ones((states, 1)))
+            for payload in (truncated, "(1,0)\n\n"):
+                with self.subTest(states=states, payload=payload), self.assertRaises(ValueError):
+                    idle.write_text(payload)
+                    _read_rank_amplitudes((rank, idle), 1, states, 0)
+        for payload in ("(1,2,3) (4)\n", "((0,0)) (1,0)\n", "(nan,0) (1,0)\n"):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                rank.write_text(payload)
+                _read_rank_amplitudes((rank,), 2, 1, None)
+        for payload in ("\n(1,0)\n", "(1,0)\n(1,0)\n(1,0)\n"):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                rank.write_text(payload)
+                _read_rank_amplitudes((rank,), 1, 2, 1)
+        rank.write_text("unparsed row\n(1,0)\n")
+        self.assertEqual(_read_rank_amplitudes((rank,), 1, 2, 1).item(), 1)
+
+    def test_subset_archive_uses_original_state_indices_and_energies(self):
+        vectors = np.diag([1, 1j, -1]).astype(complex)
+        write_libbse_run(self.run, vectors)
+        output = self.root / "subset.npz"
+        with redirect_stdout(io.StringIO()) as buffer:
+            import_main([str(self.run), "--v-start", "2", "--c-start", "3",
+                         "--states", "2", "0", "-o", str(output)])
+        self.assertEqual(json.loads(buffer.getvalue())["states"], 2)
+        with np.load(output, allow_pickle=False) as archive:
+            np.testing.assert_array_equal(archive["state_ids"], [2, 0])
+            np.testing.assert_array_equal(archive["coefficients"].reshape(2, 3), vectors[[2, 0]])
+        state = ExcitonState.from_npz(output, 2)
+        self.assertEqual((state.id, state.energy_ry), (2, 0.4))
+        np.testing.assert_array_equal(state.coefficients.ravel(), vectors[2])
+        with self.assertRaisesRegex(ValueError, "absent from this archive subset"):
+            ExcitonState.from_npz(output, 1)
+        for invalid in ((), (2, 2), (3,)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                convert_libbse_to_npz(self.run, output, 2, 3, states=invalid)
+
+    def test_npz_streaming_formats_and_invalid_member_sizes(self):
+        x = np.eye(4, dtype=np.complex128).reshape(4, 2, 1, 2) * 1j
+        path = self.root / "streamed.npz"
+        fields = dict(kmesh=[2, 1, 1], kpoints=[[0, 0, 0], [0.5, 0, 0]],
+                      v_start=2, c_start=3, energies_ry=np.arange(4, dtype=float))
+        np.savez_compressed(path, coefficients=x, **fields)
+        original = path.read_bytes()
+        self.assertFalse(x.flags.f_contiguous)
+        np.testing.assert_array_equal(ExcitonState.from_npz(path, 2).coefficients, x[2])
+        np.savez(path, coefficients=np.asfortranarray(x), **fields)
+        np.testing.assert_array_equal(ExcitonState.from_npz(path, 2).coefficients, x[2])
+        path.write_bytes(original[:-20])
+        with self.assertRaisesRegex(ValueError, "truncated LibBSE archive"):
+            ExcitonState.from_npz(path, 2)
+        np.savez(path, coefficients=x.astype(object), **fields)
+        with self.assertRaisesRegex(ValueError, "Expected numeric"):
+            ExcitonState.from_npz(path, 2)
+        for version in ((1, 0), (2, 0), (3, 0)):
+            with self.subTest(version=version):
+                vector = io.BytesIO()
+                np.lib.format.write_array(vector, x, version=version, allow_pickle=False)
+                with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+                    archive.writestr("coefficients.npy", vector.getvalue())
+                    for key, value in fields.items():
+                        field = io.BytesIO()
+                        np.save(field, value)
+                        archive.writestr(key + ".npy", field.getvalue())
+                np.testing.assert_array_equal(ExcitonState.from_npz(path, 2).coefficients, x[2])
+        bad_member = self.root / "short-member.npz"
+        with ZipFile(path) as source, ZipFile(bad_member, "w") as archive:
+            for name in source.namelist():
+                data = source.read(name)
+                archive.writestr(name, data[:-1] if name == "coefficients.npy" else data)
+        with self.assertRaisesRegex(ValueError, "archive byte size"):
+            ExcitonState.from_npz(bad_member, 0)
 
     def test_pair_order_energy_units_and_occupied_band_window(self):
         x = np.zeros((1, 12), dtype=complex)

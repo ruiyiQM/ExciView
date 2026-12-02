@@ -32,6 +32,11 @@ def write_elsi(path, columns, *, endian="<", complex_values=True, version=170915
 
 
 class ElsiReaderTests(unittest.TestCase):
+    def test_state_index_requires_an_integer_other_than_bool(self):
+        for index in (True, False, 0.0):
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, "index must be an integer"):
+                read_elsi_state("unused.csc", index)
+
     def test_reads_real_and_complex_files_in_both_byte_orders(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)

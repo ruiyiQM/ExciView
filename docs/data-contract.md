@@ -118,6 +118,14 @@ amplitude by `sqrt(raw_integral_angstrom_inv3)` to obtain a normalized
 conditional amplitude in `angstrom^-3/2`.
 The optional Gaussian cube always uses Bohr geometry and labels its density
 unit in the header. The default is `bohr^-3`. Cropping preserves the density scale.
+`--crop-only` stores the `--crop-cells` window in the NPZ and the optional
+cube. It accepts a single state with wavefunction saving disabled. The
+window cannot exceed the BvK grid. The JSON reports its integrated weight as
+`cropped_density_integral`, with normalization and descriptors evaluated over
+the full BvK grid.
+
+`exciview-import-libbse --states` writes a subset of the original zero-based
+state indices. Use those original indices when loading the NPZ.
 
 ## Result serialization
 

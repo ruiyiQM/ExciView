@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 from typing import Optional, Tuple
+from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 
@@ -22,7 +23,7 @@ from ..results import sha256_file
 
 ASCII_NORM_ATOL = 2e-6
 _CHANNELS = ("singlet", "triplet", "rpa", "ipa")
-_AMPLITUDE = re.compile(r"\(([^(),]+),([^(),]+)\)")
+_AMPLITUDE_TRANSLATION = str.maketrans("(),", "   ")
 _BASIS_INTEGER = re.compile(rb"\s*([+-]?[0-9]+)")
 
 
@@ -46,6 +47,7 @@ class LibBSERunMetadata:
     source_files: Tuple[Path, ...] = ()
     amplitude_files_x: Tuple[Path, ...] = ()
     amplitude_files_y: Tuple[Path, ...] = ()
+    state_ids: Optional[Tuple[int, ...]] = None
 
     def __post_init__(self):
         integers = (self.v_start, self.c_start, self.nv, self.nc)
@@ -63,6 +65,10 @@ class LibBSERunMetadata:
                 or self.energies_ry.dtype.kind not in "fiu"
                 or not np.isfinite(self.energies_ry).all()):
             raise ValueError("Invalid LibBSE excitation energy list.")
+        if self.state_ids is not None and (len(self.state_ids) != self.nstates
+                or len(set(self.state_ids)) != self.nstates
+                or any(not 0 <= index < self.dimension for index in self.state_ids)):
+            raise ValueError("Invalid LibBSE archive state IDs.")
         if self.bse_approximation not in ("tda", "full"):
             raise ValueError("LibBSE BSE approximation must be 'tda' or 'full'.")
         if self.bse_channel not in (*_CHANNELS, "unknown"):
@@ -81,6 +87,9 @@ class LibBSERunMetadata:
     @property
     def nstates(self):
         return self.energies_ry.size
+
+    def state_row(self, state_idx):
+        return _state_row(state_idx, self.nstates, self.state_ids)
 
     @property
     def kpoint_records(self):
@@ -410,7 +419,9 @@ def _rank_files(directory, label):
 def _read_rank_amplitudes(files, dimension, nstates, state_idx):
     if not files:
         raise ValueError("No LibBSE amplitude files are associated with this metadata.")
-    amplitudes = np.empty((nstates if state_idx is None else 1, dimension), dtype=complex)
+    selected = state_idx if isinstance(state_idx, tuple) else (state_idx,)
+    rows = None if state_idx is None else {index: row for row, index in enumerate(selected)}
+    amplitudes = np.empty((nstates if rows is None else len(rows), dimension), dtype=complex)
     offset = 0
     for rank, path in enumerate(files):
         count = dimension // len(files) + (rank < dimension % len(files))
@@ -419,15 +430,26 @@ def _read_rank_amplitudes(files, dimension, nstates, state_idx):
                 line = stream.readline()
                 if not line:
                     raise ValueError(f"{path}: missing state {index}.")
-                if state_idx is not None and index != state_idx:
-                    continue
-                tokens = _AMPLITUDE.findall(line)
-                if len(tokens) != count or _AMPLITUDE.sub("", line).strip():
+                if bool(line.strip()) != (count > 0):
                     raise ValueError(f"{path}: state {index}: expected {count} complex amplitudes.")
-                row = index if state_idx is None else 0
-                amplitudes[row, offset:offset + count] = [
-                    complex(float(real), float(imag)) for real, imag in tokens
-                ]
+                row = index if rows is None else rows.get(index)
+                if not count or row is None:
+                    continue
+                tokens = line.split()
+                if len(tokens) != count or any(
+                    len(t) < 5 or t[0] != "(" or t[-1] != ")"
+                    or t.count("(") != 1 or t.count(")") != 1 or t.count(",") != 1
+                    for t in tokens
+                ):
+                    raise ValueError(f"{path}: state {index}: expected {count} complex amplitudes.")
+                try:
+                    values = np.fromstring(line.translate(_AMPLITUDE_TRANSLATION) + " nan", sep=" ")
+                except ValueError as error:
+                    raise ValueError(f"{path}: state {index}: invalid complex amplitudes.") from error
+                if (values.size != 2 * count + 1 or not np.isnan(values[-1])
+                        or not np.isfinite(values[:-1]).all()):
+                    raise ValueError(f"{path}: state {index}: invalid complex amplitudes.")
+                amplitudes[row, offset:offset + count] = values[:-1:2] + 1j * values[1:-1:2]
             if any(line.strip() for line in stream):
                 raise ValueError(f"{path}: unexpected extra states.")
         offset += count
@@ -467,6 +489,16 @@ def _check_state_index(state_idx, nstates):
         raise ValueError(f"State index must be an integer in [0, {nstates}).")
 
 
+def _state_row(state_idx, nstates, state_ids):
+    if state_ids is None:
+        _check_state_index(state_idx, nstates)
+        return state_idx
+    if (isinstance(state_idx, bool) or not isinstance(state_idx, (int, np.integer))
+            or state_idx not in state_ids):
+        raise ValueError(f"State index {state_idx} is absent from this archive subset.")
+    return state_ids.index(state_idx)
+
+
 def read_libbse_amplitudes(metadata, *, state_idx=None):
     """Return (X, Y) shaped (states, nk, nv, nc), with Y absent for TDA."""
     x, y, _ = _load_libbse_amplitudes(metadata, state_idx)
@@ -474,7 +506,14 @@ def read_libbse_amplitudes(metadata, *, state_idx=None):
 
 
 def _load_libbse_amplitudes(metadata, state_idx):
-    if state_idx is not None:
+    if isinstance(state_idx, tuple):
+        if not state_idx:
+            raise ValueError("Select at least one LibBSE state.")
+        for index in state_idx:
+            _check_state_index(index, metadata.nstates)
+        if len(set(state_idx)) != len(state_idx):
+            raise ValueError("Duplicate LibBSE state indices.")
+    elif state_idx is not None:
         _check_state_index(state_idx, metadata.nstates)
     x = _read_rank_amplitudes(metadata.amplitude_files_x, metadata.dimension,
                               metadata.nstates, state_idx)
@@ -583,22 +622,66 @@ def _read_provenance(archive):
     return provenance
 
 
+def _read_npz_coefficients(members, key, state_idx, state_ids):
+    name = key + ".npy"
+    info = members.getinfo(name)
+    with members.open(info) as stream:
+        version = np.lib.format.read_magic(stream)
+        if version == (1, 0):
+            shape, fortran_order, dtype = np.lib.format.read_array_header_1_0(stream)
+        elif version == (2, 0):
+            shape, fortran_order, dtype = np.lib.format.read_array_header_2_0(stream)
+        elif version == (3, 0):
+            try:
+                from numpy.lib.format import _read_array_header
+            except ImportError:
+                from numpy.lib._format_impl import _read_array_header
+            shape, fortran_order, dtype = _read_array_header(stream, version)
+        else:
+            raise ValueError(f"Unsupported NPY version for {name}: {version}.")
+        if len(shape) != 4 or any(size <= 0 for size in shape) or dtype.hasobject or dtype.kind not in "fc":
+            raise ValueError(f"Expected numeric LibBSE {key} shaped (states, nk, nv, nc).")
+        header_bytes = stream.tell()
+        state_bytes = math.prod(shape[1:]) * dtype.itemsize
+        if info.file_size != header_bytes + shape[0] * state_bytes:
+            raise ValueError(f"Invalid LibBSE archive byte size for {name}.")
+        if state_ids is not None and len(state_ids) != shape[0]:
+            raise ValueError("LibBSE archive state IDs do not match the coefficient count.")
+        row = _state_row(state_idx, shape[0], state_ids)
+        if fortran_order:
+            stream.seek(0)
+            return shape, np.lib.format.read_array(stream, allow_pickle=False)[row].copy()
+        stream.seek(header_bytes + row * state_bytes)
+        data = stream.read(state_bytes)
+        if len(data) != state_bytes:
+            raise ValueError(f"Truncated LibBSE archive member {name}.")
+        return shape, np.frombuffer(data, dtype=dtype).copy().reshape(shape[1:])
+
+
 def _read_npz(filename, state_idx):
+    try:
+        return _read_npz_archive(filename, state_idx)
+    except (BadZipFile, EOFError) as error:
+        raise ValueError(f"Invalid or truncated LibBSE archive: {filename}") from error
+
+
+def _read_npz_archive(filename, state_idx):
     path = Path(filename).expanduser().resolve()
-    with np.load(path, allow_pickle=False) as archive:
-        x = archive["coefficients"]
-        if x.ndim != 4 or x.dtype.kind not in "fc":
-            raise ValueError("Expected LibBSE coefficients shaped (states, nk, nv, nc).")
-        nstates, nk, nv, nc = x.shape
-        _check_state_index(state_idx, nstates)
-        x = x[state_idx].copy()
+    with ZipFile(path) as members, np.load(path, allow_pickle=False) as archive:
+        state_ids = None
+        if "state_ids" in archive:
+            ids = archive["state_ids"]
+            if ids.ndim != 1 or ids.dtype.kind not in "iu" or np.unique(ids).size != ids.size:
+                raise ValueError("Invalid LibBSE archive state IDs.")
+            state_ids = tuple(ids.tolist())
+        shape, x = _read_npz_coefficients(members, "coefficients", state_idx, state_ids)
+        nstates, nk, nv, nc = shape
         mode = archive["bse_approximation"].item() if "bse_approximation" in archive else "tda"
         y = None
         if "coefficients_y" in archive:
-            y = archive["coefficients_y"]
-            if mode != "full" or y.shape != (nstates, nk, nv, nc) or y.dtype.kind not in "fc":
+            y_shape, y = _read_npz_coefficients(members, "coefficients_y", state_idx, state_ids)
+            if mode != "full" or y_shape != shape:
                 raise ValueError("Full-BSE X and Y coefficient arrays must match in shape.")
-            y = y[state_idx].copy()
         if mode == "full" and y is None:
             raise ValueError("Full-BSE archive is missing Y coefficients.")
         gauge = archive["wavefunction_gauge"].item() if "wavefunction_gauge" in archive else "unknown"
@@ -615,6 +698,7 @@ def _read_npz(filename, state_idx):
             path.parent, tuple(mesh.tolist()), points, archive["v_start"].item(),
             archive["c_start"].item(), nv, nc, spin, mode,
             "unknown" if gauge == "auto" else gauge, input_format, energies,
+            state_ids=state_ids,
         )
         provenance = _read_provenance(archive)
     _norm_errors(x.reshape(1, -1), None if y is None else y.reshape(1, -1))
@@ -622,10 +706,13 @@ def _read_npz(filename, state_idx):
 
 
 def convert_libbse_to_npz(run_dir, output, v_start, c_start, spin="singlet",
-                          mulliken_dir=None, *, bse_mode="tda"):
+                          mulliken_dir=None, *, bse_mode="tda", states=None):
     """Write a LibBSE amplitude archive with source paths relative to the archive."""
     metadata = LibBSERunMetadata.from_directory(run_dir, v_start, c_start, spin, bse_mode)
-    x, y, errors = _load_libbse_amplitudes(metadata, None)
+    selected = None if states is None else tuple(states)
+    # shortcut: ASCII rank files have no constant-time state seek; use an indexed binary export for direct seeks.
+    x, y, errors = _load_libbse_amplitudes(metadata, selected)
+    energies = metadata.energies_ry if selected is None else metadata.energies_ry[list(selected)]
     output = Path(output).expanduser()
     if output.suffix != ".npz":
         output = output.with_name(output.name + ".npz")
@@ -640,7 +727,7 @@ def convert_libbse_to_npz(run_dir, output, v_start, c_start, spin="singlet",
         raise ValueError("The LibBSE archive path overlaps an input file.")
     provenance = _relative_provenance(source_files, output.parent)
     arrays = dict(
-        coefficients=x, energies_ry=metadata.energies_ry, energies_ha=metadata.energies_ry / 2,
+        coefficients=x, energies_ry=energies, energies_ha=energies / 2,
         kpoints=metadata.k_points, kmesh=metadata.k_grid, v_start=v_start, c_start=c_start,
         wavefunction_gauge=metadata.wavefunction_gauge, input_format=metadata.input_format,
         amplitude_convention="pv_pc_conj", bse_approximation=bse_mode, bse_channel=spin,
@@ -649,6 +736,8 @@ def convert_libbse_to_npz(run_dir, output, v_start, c_start, spin="singlet",
     )
     if y is not None:
         arrays["coefficients_y"] = y
+    if selected is not None:
+        arrays["state_ids"] = np.asarray(selected, dtype=int)
     descriptor, name = tempfile.mkstemp(dir=output.parent)
     staged = Path(name)
     try:
@@ -658,7 +747,7 @@ def convert_libbse_to_npz(run_dir, output, v_start, c_start, spin="singlet",
     finally:
         staged.unlink(missing_ok=True)
     return {
-        "states": metadata.nstates,
+        "states": energies.size,
         "dimension": metadata.dimension,
         "mpi_ranks": len(metadata.amplitude_files_x),
         "mulliken_dir": str(mulliken_files[0].parent) if mulliken_files else None,
@@ -676,10 +765,11 @@ def main(argv=None):
     parser.add_argument("--bse-mode", choices=("tda", "full"), default="tda")
     parser.add_argument("-o", "--output", default="excitons.npz")
     parser.add_argument("--mulliken-dir", help="Directory containing original bandmlk*.out files")
+    parser.add_argument("--states", nargs="+", type=int, help="Original zero-based state indices to export")
     args = parser.parse_args(argv)
     try:
         report = convert_libbse_to_npz(args.run_dir, args.output, args.v_start, args.c_start,
-                                      args.spin, args.mulliken_dir, bse_mode=args.bse_mode)
+                                      args.spin, args.mulliken_dir, bse_mode=args.bse_mode, states=args.states)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

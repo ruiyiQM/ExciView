@@ -8,6 +8,7 @@ import os
 import shutil
 import struct
 import tempfile
+import tracemalloc
 import unittest
 from copy import copy
 from contextlib import redirect_stderr, redirect_stdout
@@ -22,7 +23,9 @@ from ase.units import Bohr
 
 from exciview.analysis.conditional import (
     _CUBE_NAME,
+    _accumulate_bvk,
     _minkowski_reduce_cell,
+    _phi_chunks,
     OrbitalCubeStore,
     canonical_kpoints,
     compute_conditional_density,
@@ -194,6 +197,7 @@ def _native_run(directory, raw_x):
     aims = aims.replace(":       2\nK-point", ":       3\nK-point")
     aims = aims.replace("4.000 electrons", "2.000 electrons").replace("state= 3", "state= 2")
     aims = aims.replace("n_low_state= 2", "n_low_state= 1").replace("dimension: 2", "dimension: 3")
+    aims = aims.replace("cell is : 10.0", "cell is : 161.96002755")
     aims = aims.replace(
         "K-point: 2 at 0.500000 0.000000 0.000000 (in units of recip. lattice)",
         "K-point: 2 at -0.333333 0.000000 0.000000\nK-point: 3 at 0.333333 0.000000 0.000000",
@@ -227,6 +231,101 @@ class ConditionalTests(unittest.TestCase):
         result, start = expand_bvk_amplitude(phi, indices, mesh)
         np.testing.assert_array_equal(start, (-1, -1, 0))
         np.testing.assert_allclose(result, _explicit_bvk(phi, points, mesh, 1), atol=1e-13, rtol=0)
+
+    def test_sliced_fft_density_parity_and_peak_memory(self):
+        mesh, shape = (4, 4, 4), (32, 32, 32)
+        nk = math.prod(mesh)
+        indices = np.indices(mesh).reshape(3, -1).T[self.rng.permutation(nk)]
+        phi = self._orbitals(nk, shape=shape)[:, 0]
+        for fix, states, limit in (("hole", 1, 2.6), ("electron", 3, 3.5)):
+            with self.subTest(fix=fix, states=states):
+                density = None
+                tracemalloc.start()
+                try:
+                    for _ in range(states):
+                        chunks = _phi_chunks(nk, shape)
+                        start = 0
+                        for chunk in chunks:
+                            stop = start + chunk.shape[1]
+                            chunk[:] = phi[:, start:stop]
+                            start = stop
+                        del chunk
+                        density = _accumulate_bvk(chunks, indices, mesh, shape, fix, density=density)
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertLessEqual(peak / density.nbytes, limit)
+                self.assertTrue(all(chunk is None for chunk in chunks))
+                reference, _ = expand_bvk_amplitude(phi, indices, mesh, fix_particle=fix)
+                np.testing.assert_allclose(density, states * np.abs(reference)**2, atol=1e-13, rtol=0)
+
+    def test_crop_only_matches_full_space_and_writes_one_crop(self):
+        state = load_conditional_state(LIF, 0)
+        crop = (1, 2, 1)
+        options = dict(atom_index=2, offset=(0.25, 0, 0), crop_cells=crop)
+        full = compute_conditional_density(state, LIF_ORBITALS, **options,
+                                           write_cube=True, output_prefix=self.root / "full",
+                                           cube_output_unit="angstrom^-3")
+        reference, header = read_cube_grid_fast(full["cube"])
+        arrays = full["arrays"]
+        primitive_cell = arrays["cell_angstrom"] / np.array([2, 2, 2])[:, None]
+        expected_origin = arrays["origin_angstrom"] + np.array([1, 0, 1]) @ primitive_cell
+        expected_cell = np.asarray(crop)[:, None] * primitive_cell
+        positions = arrays["atom_positions_angstrom"]
+        fraction = (positions - expected_origin) @ np.linalg.inv(primitive_cell)
+        inside = np.all((fraction >= -1e-8) & (fraction < np.asarray(crop) - 1e-8), axis=1)
+        for name, cube_flag in (("npz-only", []), ("also-cube", ["--write-cube"])):
+            prefix = self.root / name
+            args = ["run", "--source", str(LIF), "--orbitals", str(LIF_ORBITALS), "--state", "0",
+                    "--atom", "2", "--offset", "0.25", "0", "0", "--crop-only", "--crop-cells",
+                    *map(str, crop), "--output-prefix", str(prefix),
+                    "--cube-output-unit", "angstrom^-3", *cube_flag]
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(conditional_main(args), 0)
+            self.assertEqual(prefix.with_suffix(".cube").exists(), bool(cube_flag))
+            with np.load(prefix.with_suffix(".npz"), allow_pickle=False) as archive:
+                for key, expected in (("density", arrays["density"][8:, :, 8:]),
+                                      ("origin_angstrom", expected_origin), ("cell_angstrom", expected_cell),
+                                      ("atom_positions_angstrom", positions[inside]),
+                                      ("atom_numbers", arrays["atom_numbers"][inside])):
+                    np.testing.assert_allclose(archive[key], expected, atol=1e-13, rtol=0)
+                cropped_integral = archive["density"].mean() * abs(np.linalg.det(archive["cell_angstrom"]))
+            if cube_flag:
+                cube, crop_header = read_cube_grid_fast(prefix.with_suffix(".cube"))
+                np.testing.assert_allclose(cube, reference, atol=1e-13, rtol=0)
+                np.testing.assert_allclose(crop_header.origin_angstrom, header.origin_angstrom, atol=1e-13, rtol=0)
+            report = json.loads(prefix.with_suffix(".json").read_text())
+            self.assertTrue(report["npz_cropped"])
+            self.assertEqual(report["effective_crop_cells"], list(crop))
+            self.assertEqual(report["descriptors_scope"], "full_bvk")
+            self.assertLess(report["cropped_density_integral"], 1.0)
+            self.assertAlmostEqual(report["cropped_density_integral"], cropped_integral, delta=1e-12)
+            for key in ("raw_integral_angstrom_inv3", "parseval_integral_angstrom_inv3", "normalized_integral"):
+                self.assertAlmostEqual(report[key], full["document"][key], delta=1e-12)
+            for key, values in full["document"]["descriptors"].items():
+                np.testing.assert_allclose(report["descriptors"][key], values, atol=1e-12, rtol=0)
+        with self.assertRaisesRegex(ValueError, "single exciton state"):
+            compute_conditional_density(load_conditional_states(LIF, (0, 1)), LIF_ORBITALS,
+                                        **options, crop_npz=True)
+        with self.assertRaisesRegex(ValueError, "cannot exceed"):
+            compute_conditional_density(state, LIF_ORBITALS, atom_index=2, crop_cells=(3, 2, 1), crop_npz=True)
+        with self.assertRaisesRegex(ValueError, "excludes --save-wavefunction"):
+            compute_conditional_density(state, LIF_ORBITALS, **options, crop_npz=True, save_wavefunction=True)
+        with self.assertRaisesRegex(ValueError, "requires --crop-cells"):
+            compute_conditional_density(state, LIF_ORBITALS, atom_index=2, crop_npz=True)
+
+    def test_multi_state_electron_fix_preserves_cached_valence_orbital(self):
+        geometry = _geometry(self.root)
+        geometry.write_text(geometry.read_text().split("atom", 1)[0])
+        _orbital_cubes(self.root, self._orbitals(2))
+        mesh = (2, 1, 1)
+        states = [_state(mesh, coeff.reshape(2, 1, 1)) for coeff in np.eye(2, dtype=complex)]
+        states[1].id = 1
+        options = dict(position=(0.28, 0.17, 0.75), fix_particle="electron", save_wavefunction=True)
+        group = compute_conditional_density(states, self.root, **options)["arrays"]["amplitudes"]
+        for index, state in enumerate(states):
+            single = compute_conditional_density(state, self.root, **options)["arrays"]["amplitude"]
+            np.testing.assert_allclose(group[index], single, atol=1e-13, rtol=0)
 
     def test_02_scattered_fft_shuffled_odd_even_wrapped_meshes(self):
         for mesh in ((3, 3, 3), (2, 2, 2), (4, 2, 1)):
@@ -1003,6 +1102,62 @@ class ConditionalTests(unittest.TestCase):
         np.testing.assert_allclose(header.origin_angstrom, [-2, 0, 0], atol=1e-12, rtol=0)
         np.testing.assert_array_equal(header.atom_numbers, [9])
         np.testing.assert_allclose(header.atom_positions_angstrom, [[-1.75, 0.25, 0.25]], atol=1e-12)
+
+        with self.assertRaisesRegex(ValueError, "cannot exceed"):
+            write_bvk_cube(path, density, np.zeros(3), np.eye(3), numbers, positions,
+                           crop_cells=(3, 1, 1), kmesh=(2, 1, 1), fixed_position=(0, 0, 0))
+
+    def test_cube_writer_keeps_seven_z_values_on_two_lines_per_row(self):
+        density = np.arange(84, dtype=float).reshape(3, 4, 7) / 13
+        path = self.root / "z-seven.cube"
+        write_bvk_cube(path, density, np.zeros(3), np.eye(3), NUMBERS, ATOMS,
+                       cube_output_unit="angstrom^-3")
+        body = path.read_text().splitlines()[7:]
+        self.assertEqual([len(line.split()) for line in body], [6, 1] * 12)
+        with path.open() as stream:
+            np.testing.assert_array_equal(read_cube(stream)["data"], density)
+        np.testing.assert_array_equal(read_cube_grid_fast(path)[0], density)
+
+    def test_cube_headers_load_lazily_and_unopened_inputs_are_protected(self):
+        _geometry(self.root)
+        _orbital_cubes(self.root, self._orbitals(1))
+        unopened = _cube_path(self.root, 1, 9)
+        unopened.write_text("unopened orbital cube")
+        with patch("exciview.analysis.conditional.read_cube_origin_fast", wraps=read_cube_origin_fast) as reader:
+            store = OrbitalCubeStore(self.root)
+            reader.assert_not_called()
+            state = _state((1, 1, 1), np.ones((1, 1, 1)))
+            with self.assertRaisesRegex(ValueError, "overlaps an input file"):
+                compute_conditional_density(state, store, atom_index=1, offset=(0.1, 0, 0),
+                                            output_prefix=self.root / "out", write_cube=unopened, force=True)
+            self.assertNotIn(unopened, store.headers)
+            self.assertEqual(reader.call_count, 4)
+        self.assertEqual(unopened.read_text(), "unopened orbital cube")
+
+    def test_species_aliases_fortran_exponents_and_rounded_dense_voxels(self):
+        shape = (400, 1, 1)
+        edge = 400 * 0.00999951 * BOHR_TO_ANGSTROM
+        cell = np.diag([edge, 3.0, 4.0])
+        geometry = self.root / "geometry.in"
+        geometry.write_text(f"lattice_vector {edge:.14e} 0d0 0D0\n"
+                            "lattice_vector 0 3D0 0\nlattice_vector 0 0 4d0\n"
+                            "atom 5D-1 0 0 O_surf\natom 1.0d0 1 1 Si_1\natom 0 1 0 Fe2+\n")
+        numbers = np.array([8, 14, 26])
+        positions = np.array([[0.5, 0, 0], [1, 1, 1], [0, 1, 0]])
+        for band in (1, 2):
+            for part, data in (("", np.full(shape, 1 / np.sqrt(np.linalg.det(cell)))),
+                               ("_imag", np.zeros(shape))):
+                path = _cube_path(self.root, 1, band, part)
+                write_bvk_cube(path, data, np.zeros(3), cell / np.asarray(shape)[:, None], numbers,
+                               positions, cube_output_unit="angstrom^-3")
+                lines = path.read_text().splitlines(keepends=True)
+                lines[3] = "400 0.010000 0.000000 0.000000\n"
+                path.write_text("".join(lines))
+        self.assertGreater(abs(400 * 0.01 * BOHR_TO_ANGSTROM - edge), 1e-4)
+        state = _state((1, 1, 1), np.ones((1, 1, 1)))
+        result = compute_conditional_density(state, self.root, position=(0.2, 0.3, 0.4))
+        np.testing.assert_array_equal(result["arrays"]["atom_numbers"], numbers)
+        self.assertAlmostEqual(result["document"]["orbital_norm_max"], 1.0, delta=1e-12)
 
     def test_full_libbse_run_and_force_input_protection(self):
         source = self.root / "full"

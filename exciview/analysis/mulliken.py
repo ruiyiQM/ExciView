@@ -112,11 +112,13 @@ def analyze_mulliken_output(
             if any(data[band][atom]["orbitals"].size != orbital_count for atom in atoms):
                 raise ValueError(f"Mulliken orbital layout differs for band {band}: {path}")
             totals = np.asarray([data[band][atom]["total"] for atom in atoms])
-            if not np.isclose(totals.sum(), 1.0, rtol=0, atol=1e-5):
+            # FHI-aims writes seven decimal places for each population.
+            if not np.isclose(totals.sum(), 1.0, rtol=0, atol=max(1e-5, 5e-8 * len(atoms))):
                 raise ValueError(f"Mulliken populations do not sum to one for band {band}: {path}")
             for atom in atoms:
                 row = data[band][atom]
-                if not np.isclose(row["orbitals"].sum(), row["total"], rtol=0, atol=5e-6):
+                if not np.isclose(row["orbitals"].sum(), row["total"], rtol=0,
+                                  atol=max(5e-6, 5e-8 * (orbital_count + 1))):
                     raise ValueError(
                         f"Mulliken orbital populations do not match the total for "
                         f"band {band}, atom {atom}: {path}"

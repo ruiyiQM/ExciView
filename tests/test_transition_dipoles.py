@@ -46,6 +46,15 @@ class TransitionDipoleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "magnitudes"):
                 parse_bse_transition_dipoles(path)
 
+    def test_magnitude_tolerance_scales_for_large_dipoles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dipoles.dat"
+            path.write_text(HEADER + "2.0 600 800 1000.001 0 0 0 0 0 0\n")
+            self.assertEqual(parse_bse_transition_dipoles(path)[1][0, 0], 600 + 800j)
+            path.write_text(HEADER + "2.0 600 800 1000.1 0 0 0 0 0 0\n")
+            with self.assertRaisesRegex(ValueError, "magnitudes"):
+                parse_bse_transition_dipoles(path)
+
     def test_reproduces_the_tutorial_gaussian_formula(self):
         energy = 2.0
         width = 0.2

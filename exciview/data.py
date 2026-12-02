@@ -149,7 +149,7 @@ class ExcitonState:
         state.norm_atol = ASCII_NORM_ATOL
         state.norm_rtol = 0.0
         state.provenance = provenance
-        state.energy_ry = float(metadata.energies_ry[state_idx])
+        state.energy_ry = float(metadata.energies_ry[metadata.state_row(state_idx)])
         state.coefficients = x
         state.coefficients_y = y
         state.weights = np.abs(x) ** 2 if y is None else None

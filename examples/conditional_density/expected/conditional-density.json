@@ -30,6 +30,11 @@
     "mean_distance_angstrom": 1.9053826573769062,
     "rms_radius_angstrom": 2.0179926214523247
   },
+  "effective_crop_cells": [
+    2,
+    2,
+    2
+  ],
   "fix_particle": "hole",
   "gauge_verification_status": "declared_native_unverified_ks_binding",
   "input_cube_unit": "angstrom^-3/2",

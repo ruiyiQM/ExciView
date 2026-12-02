@@ -98,7 +98,8 @@ class ExampleTests(unittest.TestCase):
                 self.assertEqual(manifest["arrays"].pop("sha256"), hashlib.sha256(
                     prefix.with_suffix(".npz").read_bytes()
                 ).hexdigest())
-            for key in ("raw_integral_angstrom_inv3", "normalized_integral", "node_relative_weight",
+            for key in ("raw_integral_angstrom_inv3", "parseval_integral_angstrom_inv3",
+                        "normalized_integral", "node_relative_weight",
                         "parseval_relative_error", "cell_average_integral_angstrom_inv3"):
                 np.testing.assert_allclose(new_json.pop(key), old_json.pop(key), atol=1e-12, rtol=1e-12)
             new_descriptors, old_descriptors = (doc.pop("descriptors") for doc in (new_json, old_json))
