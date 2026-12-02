@@ -1,7 +1,7 @@
 {
   "amplitude_convention": "pv_pc_conj",
   "amplitude_normalization": "unnormalized_raw",
-  "amplitude_unit": "angstrom^-3/2",
+  "amplitude_unit": "angstrom^-3",
   "arrays": {
     "file": "conditional-density.npz",
     "keys": [

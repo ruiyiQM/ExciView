@@ -257,9 +257,14 @@ class ConditionalTests(unittest.TestCase):
         ) for name, unit in (("bohr", "bohr^-3"), ("ang", "angstrom^-3")))
         report = first["document"]
         self.assertLess(report["parseval_relative_error"], 1e-12)
+        self.assertEqual(report["amplitude_normalization"], "unnormalized_raw")
+        self.assertEqual(report["amplitude_unit"], "angstrom^-3")
         arrays = first["arrays"]
         volume = abs(np.linalg.det(arrays["cell_angstrom"]))
         self.assertAlmostEqual(arrays["density"].mean() * volume, 1, delta=1e-12)
+        dv = volume / arrays["density"].size
+        integrated = (np.abs(arrays["amplitude"])**2).sum() * dv
+        self.assertAlmostEqual(integrated, report["raw_integral_angstrom_inv3"], delta=1e-12)
         data_bohr, header = read_cube_grid_fast(first["cube"])
         data_ang, _ = read_cube_grid_fast(second["cube"])
         self.assertAlmostEqual(BOHR_TO_ANGSTROM, Bohr, delta=1e-9)
@@ -584,6 +589,12 @@ class ConditionalTests(unittest.TestCase):
                 doc = original["document"]
                 self.assertEqual(doc["states"], [0, 1, 2])
                 self.assertNotIn("state", doc)
+                self.assertEqual(doc["amplitude_normalization"], "unnormalized_raw")
+                self.assertEqual(doc["amplitude_unit"], "angstrom^-3")
+                arrays = original["arrays"]
+                dv = abs(np.linalg.det(arrays["cell_angstrom"])) / arrays["density"].size
+                integrated = (np.abs(arrays["amplitudes"])**2).sum() * dv
+                self.assertAlmostEqual(integrated, doc["raw_integral_angstrom_inv3"], delta=1e-12)
                 self.assertEqual(doc["observable"], "conditional_probability_density" if mode == "tda"
                                  else "conditional_transition_density_intensity")
                 with self.assertWarnsRegex(RuntimeWarning, "near-degenerate"):
@@ -862,6 +873,8 @@ class ConditionalTests(unittest.TestCase):
         _ks_binary(binary, range(1, nk + 1), nband, 2 * nbasis)
         with self.assertRaisesRegex(ValueError, "SOC spinor"):
             validate_conditional_producer(run, orbitals_dir=orbitals)
+        with self.assertRaisesRegex(ValueError, "SOC spinor"):
+            load_conditional_state(run, 0, orbitals=orbitals)
 
     def test_orbital_norm_guard_bohr_unit_validation_and_override(self):
         with self.assertRaisesRegex(ValueError, "outside"):

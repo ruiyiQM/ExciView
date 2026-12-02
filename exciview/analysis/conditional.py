@@ -733,7 +733,7 @@ def compute_conditional_density(
         source_kind=_source_kind(metadata), wavefunction_gauge=gauge,
         observable=("conditional_probability_density" if mode == "tda"
                     else "conditional_transition_density_intensity"),
-        amplitude_normalization="unnormalized_raw", amplitude_unit="angstrom^-3/2",
+        amplitude_normalization="unnormalized_raw", amplitude_unit="angstrom^-3",
         origin_convention="first_voxel_angstrom",
         gauge_verification_status=("declared_native_unverified_ks_binding" if gauge == "native"
                                    else "unverified_override"),
@@ -873,6 +873,9 @@ def _band_out_index(path, nk):
             raise ValueError(f"Invalid band_out: {error}") from error
     if len(set(first_virtual)) != 1 or not 1 < first_virtual[0] <= nband:
         raise ValueError("band_out has no uniform occupied/virtual band edge.")
+    basis_file = Path(path).with_name("basis_out")
+    if basis_file.is_file() and _read_basis_header(basis_file)[0][1] != nbasis:
+        raise ValueError("basis_out and band_out basis dimensions differ (possible SOC spinor export).")
     return first_virtual[0], nband, nbasis
 
 
@@ -1007,9 +1010,6 @@ def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,
         sources = [bz, bands]
         basis_file = data / "basis_out"
         if basis_file.is_file():
-            dimensions, _ = _read_basis_header(basis_file)
-            if dimensions[1] != nbasis:
-                raise ValueError("basis_out and band_out basis dimensions differ (possible SOC spinor export).")
             sources.append(basis_file)
         sources.extend(_validate_ks_eigenvectors(data, len(points), last_band, nbasis))
         if libinput.is_file():

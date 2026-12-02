@@ -110,6 +110,12 @@ intensity for Full-BSE. The NPZ contains `states`,
 `density`, `origin_angstrom`, `cell_angstrom`, `fixed_position_angstrom`,
 `fixed_orbital_values`, `kpoints`, `atom_positions_angstrom`, `atom_numbers`,
 and optional raw `amplitude` for one state or `amplitudes` for multiple states.
+Each raw two-particle amplitude is a contraction of two orbitals and has
+`amplitude_unit="angstrom^-3"` and `amplitude_normalization="unnormalized_raw"`.
+Integrating the sum of the squared magnitudes over the free coordinate gives
+`raw_integral_angstrom_inv3`. Divide the raw amplitude or each subspace
+amplitude by `sqrt(raw_integral_angstrom_inv3)` to obtain a normalized
+conditional amplitude in `angstrom^-3/2`.
 The optional Gaussian cube always uses Bohr geometry and labels its density
 unit in the header. The default is `bohr^-3`. Cropping preserves the density scale.
 
