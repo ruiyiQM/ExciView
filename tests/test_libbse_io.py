@@ -9,6 +9,7 @@ import tempfile
 import textwrap
 import unittest
 from contextlib import redirect_stdout
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -24,7 +25,11 @@ from exciview.io.libbse import (
 )
 from exciview.main import main
 from exciview.run import RunMetadata
-from test_elsi import write_elsi
+
+if __package__:
+    from .test_elsi import write_elsi
+else:
+    from test_elsi import write_elsi
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "synthetic_periodic"
@@ -49,6 +54,7 @@ def write_libbse_run(run, x, y=None, *, nranks=2, nv=1, nc=1):
     output.mkdir()
     (run / "libbse.in").write_text(
         f"nocc = {nv}\nnvirt {nc}\ninput_dir aims\noutput_dir bse_out\n"
+        f"bse_use_fine_kgrid 0\nbse_nstates {len(x)}\n"
         "input_format auto\nwavefunction_gauge auto\nqp_data energy_qp\n"
     )
     band_rows = "".join(f"{i + 2} {int(i < nv)} 0.1 0.1\n" for i in range(nv + nc))
@@ -142,7 +148,7 @@ class LibBSEIOTests(unittest.TestCase):
     def test_import_five_and_ten_column_kpoint_records(self):
         write_libbse_run(self.run, [[1, 0]])
         bz = self.run / "aims" / "bz_sampling_out"
-        header = "1 1 2\n2 2\n"
+        header = "1 1 2\n2 1\n"
         rows = ("1 0.5 0 0 0", "2 0.5 0 0 0.5")
         for suffixes in (("", ""), (" 0 0 0 1 1", " 0.304951 0.304951 -0.304951 2 2")):
             with self.subTest(suffixes=suffixes):
@@ -154,6 +160,59 @@ class LibBSEIOTests(unittest.TestCase):
         bz.write_text(bz.read_text().replace("0.5 0 0 0.5", "0.5 0 0 nan"))
         with self.assertRaisesRegex(ValueError, "Invalid k-point coverage/order"):
             LibBSERunMetadata.from_directory(self.run, 2, 3)
+        for points in ((0.25, -0.25), (0, 1)):
+            with self.subTest(points=points), self.assertRaisesRegex(ValueError, "Gamma-centered"):
+                bz.write_text(header + f"1 0.5 0 0 {points[0]}\n2 0.5 0 0 {points[1]}\n")
+                LibBSERunMetadata.from_directory(self.run, 2, 3)
+
+    def test_libbse_input_requires_explicit_coarse_grid_and_matching_outputs(self):
+        directory = write_libbse_run(self.run, [[1]])
+        control = self.run / "libbse.in"
+        original = control.read_text()
+        control.write_text(original.replace("bse_use_fine_kgrid 0\n", ""))
+        with self.assertRaisesRegex(ValueError, "bse_use_fine_kgrid 0"):
+            LibBSERunMetadata.from_directory(self.run, 2, 3)
+        for assignment, field in (
+            ("bse_tda Full", "bse_tda"),
+            ("bse_spin_types triplet", "bse_spin_types"),
+            ("out_bse_eigenvectors = .FALSE.", "out_bse_eigenvectors"),
+            ("out_bse_eigenvectors 0", "out_bse_eigenvectors"),
+            ("out_bse_eigenvectors invalid", "out_bse_eigenvectors"),
+        ):
+            with self.subTest(assignment=assignment), self.assertRaisesRegex(ValueError, field):
+                control.write_text(original + assignment + " ! stale outputs exist\n")
+                LibBSERunMetadata.from_directory(self.run, 2, 3)
+        for path in directory.glob("*.dat"):
+            path.rename(path.with_name(path.name.replace("singlet", "triplet")))
+        for channels in ("Singlet Triplet", "Singlet, Triplet"):
+            with self.subTest(channels=channels):
+                control.write_text(original + "INPUT_PARAMETERS\n"
+                                   f"BSE_SPIN_TYPES={channels} # both channels\n"
+                                   "out_bse_eigenvectors yes ! written\n")
+                self.assertEqual(ExcitonState.from_libbse(self.run, 0, 2, 3, spin="triplet")
+                                 .coefficients.item(), 1)
+
+    def test_bse_nstates_matches_the_dimension_and_current_energy_table(self):
+        write_libbse_run(self.run, [[1, 0]])
+        control = self.run / "libbse.in"
+        original = control.read_text()
+        for nstates in (0, -2, 3):
+            with self.subTest(nstates=nstates), self.assertRaisesRegex(ValueError, "bse_nstates must"):
+                control.write_text(original.replace("bse_nstates 1", f"bse_nstates {nstates}"))
+                LibBSERunMetadata.from_directory(self.run, 2, 3)
+        for setting in ("bse_nstates -1\n", "bse_nstates 2\n", ""):
+            with self.subTest(setting=setting), self.assertRaisesRegex(
+                ValueError, "Expected 2 excitation energies"
+            ):
+                control.write_text(original.replace("bse_nstates 1\n", setting))
+                LibBSERunMetadata.from_directory(self.run, 2, 3)
+
+    def test_real_lif_full_dimension_energy_tables(self):
+        run = ROOT / "examples" / "conditional_density" / "input"
+        for mode in ("tda", "full"):
+            with self.subTest(mode=mode):
+                metadata = LibBSERunMetadata.from_directory(run, 4, 7, bse_mode=mode)
+                self.assertEqual((metadata.nk, metadata.dimension, metadata.nstates), (8, 24, 24))
 
     def test_qp_data_directory_resolves_energy_qp(self):
         write_libbse_run(self.run, [[1]])
@@ -198,6 +257,49 @@ class LibBSEIOTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing K_point blocks"):
             LibBSERunMetadata.from_directory(self.run, 2, 3)
 
+    def test_energy_qp_requires_unique_periodic_kpoint_coverage(self):
+        write_libbse_run(self.run, [[1, 0]])
+        qp_file = self.run / "energy_qp"
+        rows = "\n2 1 0.1 0.1\n3 0 0.1 0.1\n"
+        gamma = "K_point 1 : 1 0 -1" + rows
+        boundary = "K_point 2 : -0.4999491 0 0" + rows
+        qp_file.write_text(boundary + gamma)
+        self.assertEqual(LibBSERunMetadata.from_directory(self.run, 2, 3).nk, 2)
+        for table, message in (
+            (gamma, "block count"),
+            (gamma + gamma, "duplicate k-point coverage"),
+            (gamma + boundary.replace("-0.4999491", "-0.4999489"), "coordinates"),
+        ):
+            with self.subTest(table=table), self.assertRaisesRegex(ValueError, message):
+                qp_file.write_text(table)
+                LibBSERunMetadata.from_directory(self.run, 2, 3)
+
+    def test_energy_qp_requires_consecutive_bands_and_full_active_window(self):
+        write_libbse_run(self.run, [[1, 0, 0, 0]], nv=2, nc=2)
+        qp_file = self.run / "energy_qp"
+        original = qp_file.read_text()
+        for row, message in (("4 0", "consecutive"), ("2 1", "active band window"),
+                             ("5 0", "active band window")):
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, message):
+                qp_file.write_text(original.replace(f"{row} 0.1 0.1\n", ""))
+                LibBSERunMetadata.from_directory(self.run, 2, 4)
+
+    def test_energy_qp_occupations_allow_tails_and_reject_fractional_or_gapped_bands(self):
+        write_libbse_run(self.run, [[1, 0]], nc=2)
+        qp_file = self.run / "energy_qp"
+        for full in (1, 2):
+            with self.subTest(full=full):
+                qp_file.write_text(f"K_point 1\n2 {full} 0 0\n3 5e-5 0 0\n4 0.05 0 0\n")
+                metadata = LibBSERunMetadata.from_directory(self.run, 2, 3)
+                self.assertEqual((metadata.v_start, metadata.c_start), (2, 3))
+        for occupations, message in (((1, 0.5, 0), "Fractional occupations"),
+                                     ((1, 0, 1), "follow a virtual band")):
+            with self.subTest(occupations=occupations), self.assertRaisesRegex(ValueError, message):
+                qp_file.write_text("K_point 1\n" + "".join(
+                    f"{band} {occupation} 0 0\n" for band, occupation in enumerate(occupations, 2)
+                ))
+                LibBSERunMetadata.from_directory(self.run, 2, 3)
+
     def test_missing_ranks_and_extra_amplitudes_fail(self):
         directory = write_libbse_run(self.run, [[1, 0, 0]])
         file = directory / "Excitation_Amplitude_singlet_1.dat"
@@ -235,7 +337,8 @@ class LibBSEIOTests(unittest.TestCase):
         x = [[0, (126.0 + 2e-5) ** 0.5, 0], [0, 0, 1j]]
         y = [[0, 0, 125.0 ** 0.5 * 1j], [0, 0, 0]]
         directory = write_libbse_run(self.run, x, y)
-        state = ExcitonState.from_libbse(self.run, 0, 2, 3, bse_mode="full")
+        with self.assertWarnsRegex(RuntimeWarning, "symplectic cancellation"):
+            state = ExcitonState.from_libbse(self.run, 0, 2, 3, bse_mode="full")
         error = abs(np.sum(abs(state.coefficients) ** 2 - abs(state.coefficients_y) ** 2) - 1)
         self.assertGreater(error, 2e-6)
         self.assertLess(error, 1e-6 * (126.0 + 125.0))
@@ -243,8 +346,10 @@ class LibBSEIOTests(unittest.TestCase):
         self.assertIsNone(state.weights)
         self.assertIs(state.canonical_y_coefficients(), state.coefficients_y)
         output = self.root / "full.npz"
-        convert_libbse_to_npz(self.run, output, 2, 3, bse_mode="full")
-        imported = ExcitonState.from_npz(output, 0)
+        with self.assertWarns(RuntimeWarning):
+            convert_libbse_to_npz(self.run, output, 2, 3, bse_mode="full")
+        with self.assertWarns(RuntimeWarning):
+            imported = ExcitonState.from_npz(output, 0)
         np.testing.assert_array_equal(imported.canonical_x_coefficients(), state.coefficients)
         np.testing.assert_array_equal(imported.canonical_y_coefficients(), state.coefficients_y)
         with patch.object(imported, "amplitude_convention", None):
@@ -260,25 +365,44 @@ class LibBSEIOTests(unittest.TestCase):
             with self.subTest(action=action.__name__), self.assertRaisesRegex(ValueError, "Full-BSE"):
                 action(imported, *args)
         buffer = io.StringIO()
-        with patch("builtins.input", side_effect=["0", "1", "2", "3", "4", "5", "0"]), redirect_stdout(buffer):
+        with (patch("builtins.input", side_effect=["0", "1", "2", "3", "4", "5", "0"]),
+              redirect_stdout(buffer), self.assertWarns(RuntimeWarning)):
             main([str(output)])
         self.assertIn("Detected (3, 1, 1) grid, 1 valence × 1 conduction bands, singlet Full-BSE.",
                       buffer.getvalue())
         self.assertEqual(buffer.getvalue().count("[Error] This analysis requires TDA"), 5)
 
         write_amplitudes(directory, "full_Y_singlet", [[0, 0, 11j], [0, 0, 0]])
-        with self.assertRaisesRegex(ValueError, "symplectic norm"):
+        with self.assertWarns(RuntimeWarning), self.assertRaisesRegex(ValueError, "symplectic norm"):
             convert_libbse_to_npz(self.run, output, 2, 3, bse_mode="full")
-        np.testing.assert_array_equal(ExcitonState.from_npz(output, 0).coefficients_y, state.coefficients_y)
+        with self.assertWarns(RuntimeWarning):
+            reloaded = ExcitonState.from_npz(output, 0)
+        np.testing.assert_array_equal(reloaded.coefficients_y, state.coefficients_y)
 
-    def test_elsi_norm_precision_and_raw_conjugation(self):
+    def test_full_bse_rejects_cancellation_above_cap_and_nonpositive_norm(self):
+        directory = write_libbse_run(self.run, [[1]], [[0]])
+        for x_norm, y_norm in ((20001.02, 20000), (1e6, 1e6), (1e6 - 0.1, 1e6)):
+            with self.subTest(x_norm=x_norm, y_norm=y_norm):
+                write_amplitudes(directory, "full_X_singlet", [[x_norm**0.5]])
+                write_amplitudes(directory, "full_Y_singlet", [[y_norm**0.5]])
+                with self.assertWarnsRegex(RuntimeWarning, "symplectic cancellation"):
+                    with self.assertRaisesRegex(ValueError, "symplectic norm"):
+                        ExcitonState.from_libbse(self.run, 0, 2, 3, bse_mode="full")
+
+    def test_libbse_ascii_norm_precision(self):
         amount = (1 + 1e-6) ** 0.5
         directory = write_libbse_run(self.run, [[amount * 1j, 0]])
         ascii_state = ExcitonState.from_libbse(self.run, 0, 2, 3)
         self.assertEqual((ascii_state.norm_rtol, ascii_state.norm_atol), (0, 2e-6))
         self.assertGreater(reciprocal.exciton_statistics(ascii_state)["norm"], 1)
         volumetric.generate_cube_inputs(ascii_state, filename=self.root / "cube.in")
+        write_amplitudes(directory, "singlet", [[(1 + 2.1e-6) ** 0.5, 0]])
+        with self.assertRaisesRegex(ValueError, "norm differs"):
+            ExcitonState.from_libbse(self.run, 0, 2, 3)
 
+    @unittest.skipUnless(find_spec("scipy"), "native ELSI reader requires SciPy")
+    def test_elsi_norm_precision_and_raw_conjugation(self):
+        amount = (1 + 1e-6) ** 0.5
         aims = self.root / "native"
         shutil.copytree(FIXTURE, aims)
         csc = aims / "bse_eigenvector.csc"
@@ -293,10 +417,6 @@ class LibBSEIOTests(unittest.TestCase):
         np.testing.assert_array_equal(native.canonical_x_coefficients().ravel(), [0, -1j])
         np.testing.assert_array_equal(native.coefficients.ravel(), [0, 1j])
         self.assertIsNone(native.canonical_y_coefficients())
-
-        write_amplitudes(directory, "singlet", [[(1 + 2.1e-6) ** 0.5, 0]])
-        with self.assertRaisesRegex(ValueError, "norm differs"):
-            ExcitonState.from_libbse(self.run, 0, 2, 3)
 
     def test_legacy_provenance_formats(self):
         path = self.root / "legacy.npz"
@@ -320,8 +440,17 @@ class LibBSEIOTests(unittest.TestCase):
 
     def test_mulliken_conversion_and_run_summary(self):
         write_libbse_run(self.run, [[1]])
-        shutil.copy(FIXTURE / "bandmlk1001.out", self.run)
+        sibling = self.root / "DFT_mulliken"
+        sibling.mkdir()
+        shutil.copy(FIXTURE / "bandmlk1001.out", sibling)
         output = self.root / "mulliken.npz"
+        summary = convert_libbse_to_npz(self.run, output, 2, 3)
+        self.assertIsNone(summary["mulliken_dir"])
+        self.assertEqual(summary["mulliken_kpoints"], 0)
+        with np.load(output, allow_pickle=False) as archive:
+            self.assertNotIn("mulliken_populations", archive.files)
+            self.assertNotIn("DFT_mulliken/bandmlk1001.out", json.loads(archive["provenance"].item()))
+        shutil.copy(FIXTURE / "bandmlk1001.out", self.run)
         summary = convert_libbse_to_npz(self.run, output, 2, 3, mulliken_dir=self.run)
         self.assertEqual(summary["mulliken_kpoints"], 1)
         with np.load(output, allow_pickle=False) as archive:

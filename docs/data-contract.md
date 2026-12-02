@@ -45,7 +45,9 @@ Primary implementation references:
 
 `Eigenvalue(eV), Real(S_x), Imag(S_x), Abs(S_x), ... y ..., ... z ...`.
 
-ExciView validates every magnitude against the complex components and exports the raw complex `S` and `|S|²`. The official periodic-BSE tutorial uses these values in its dielectric-spectrum implementation, which ExciView reproduces with explicit broadening, width, axis, k-point count and cell volume.
+ExciView validates every magnitude against the complex components and exports the raw complex `S` and `|S|²`. The dielectric spectrum uses explicit broadening, width, axis, k-point count and cell volume. Gaussian broadening follows the official periodic-BSE tutorial.
+
+Lorentz broadening uses a causal, odd-symmetric kernel. For each positive excitation energy `E`, it subtracts the Lorentzian centered at `−E` from the one centered at `+E`, with half-width `γ`. The spectrum vanishes at zero frequency and is nonnegative at positive frequencies. Each transition retains a fraction `(2/π) arctan(E/γ)` of its Gaussian spectral weight when integrated over positive frequencies. This tends to unity as `γ` tends to zero and removes the historical tutorial formula's `1/γ` divergence in integrated weight.
 
 The available primary sources do **not** define the physical dimensions/gauge/normalization required to convert `S` into a unique per-state dimensionless oscillator strength. ExciView therefore reports oscillator strength as unavailable and never invents a formula.
 

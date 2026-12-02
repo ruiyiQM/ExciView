@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from .._constants import BOHR_TO_ANGSTROM
+
 try:
     from ase.io.cube import read_cube as ase_read
     from ase.io.cube import write_cube
@@ -60,8 +63,6 @@ def safe_read_cube(filename):
 read_cube_data = safe_read_cube
 
 
-# ASE uses CODATA 2014 by default.
-BOHR_TO_ANGSTROM = 0.5291772105638411
 _FORTRAN_EXPONENT = re.compile(r"(?<!\S)([+-]?(?:\d+\.\d*|\.\d+))([+-]\d{3})(?!\S)")
 
 

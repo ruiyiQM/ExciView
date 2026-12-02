@@ -20,7 +20,15 @@ from ..io.cube_tools import (
     replicated_cube_atoms,
     write_bvk_cube,
 )
-from ..io.libbse import _read_k_grid, _read_parameters, _relative_provenance
+from ..io.libbse import (
+    _energy_qp_path,
+    _occupied_band_count,
+    _parse_energy_qp,
+    _read_k_grid,
+    _read_parameters,
+    _regular_kpoint_indices,
+    _relative_provenance,
+)
 from ..results import _publish_files, sha256_file, write_result_bundle
 from ..run import RunMetadata, _read_aims_output
 
@@ -58,17 +66,7 @@ def _position(values, name: str) -> np.ndarray:
 def canonical_kpoints(kpoints, kmesh, *, atol: float = 1e-5) -> tuple[np.ndarray, np.ndarray]:
     """Return exact modulo-one Γ-centered coordinates and integer FFT indices."""
     mesh = _integer_triplet(kmesh, "kmesh")
-    points = np.asarray(kpoints, dtype=float)
-    nk = math.prod(mesh)
-    if points.shape != (nk, 3) or not np.isfinite(points).all():
-        raise ValueError("Expected a complete regular k mesh.")
-    if not np.isfinite(atol) or atol < 0:
-        raise ValueError("k-point tolerance must be finite and nonnegative.")
-    wrapped = points % 1
-    rounded = np.rint(wrapped * mesh)
-    indices = rounded.astype(int) % mesh
-    if np.any(abs(wrapped - rounded / mesh) > atol) or len(np.unique(indices, axis=0)) != nk:
-        raise ValueError("Expected a complete, unique, unshifted Gamma-centered k mesh.")
+    indices = _regular_kpoint_indices(kpoints, mesh, atol=atol)
     return indices / mesh, indices
 
 
@@ -658,10 +656,7 @@ def _band_out_index(path, nk):
                     if len(row) != 4 or int(row[0]) != band:
                         raise ValueError("Invalid band ordering in band_out.")
                     occupations.append(float(row[1]))
-                if not np.isfinite(occupations).all() or min(occupations) < -1e-6:
-                    raise ValueError("Invalid occupations in band_out.")
-                occupied = np.flatnonzero(np.asarray(occupations) > 1e-6)
-                first_virtual.append(int(occupied[-1]) + 2 if occupied.size else 1)
+                first_virtual.append(_occupied_band_count(occupations, "band_out") + 1)
         except ValueError as error:
             raise ValueError(f"Invalid band_out: {error}") from error
     if len(set(first_virtual)) != 1 or not 1 < first_virtual[0] <= nband:
@@ -698,24 +693,18 @@ def load_conditional_state(source, state: int, *, orbitals=None, spin=None, bse_
             raise ValueError("libbse.in requires nocc and input_dir.") from error
         band_out = data / "band_out"
         if band_out.is_file():
-            inferred, _ = _band_out_index(band_out, math.prod(_read_k_grid(data / "bz_sampling_out")[0]))
+            _, points = _read_k_grid(data / "bz_sampling_out")
+            inferred, _ = _band_out_index(band_out, len(points))
             if c_start is not None and c_start != inferred:
                 raise ValueError("--c-start does not match band_out occupations.")
             c_start = inferred
         if c_start is None and v_start is not None:
             c_start = v_start + nv
         if c_start is None:
-            qp = source / parameters.get("qp_data", str(data))
-            qp = qp / "energy_qp" if qp.is_dir() else qp
-            if qp.is_file():
-                _, found, block = qp.read_text().partition("K_point")
-                if not found:
-                    raise ValueError("Missing K_point blocks in energy_qp.")
-                rows = block.split("K_point", 1)[0].splitlines()[1:]
-                occupied = [int(row[0]) for line in rows if len(row := line.split()) == 4
-                            and row[0].isdigit() and float(row[1]) > 1e-6]
-                if occupied:
-                    c_start = max(occupied) + 1
+            qp = _energy_qp_path(source, data, parameters)
+            if qp is not None:
+                _, points = _read_k_grid(data / "bz_sampling_out")
+                c_start = _parse_energy_qp(qp, k_points=points)
         if c_start is None:
             for directory in (orbitals, data, source):
                 if directory is None:

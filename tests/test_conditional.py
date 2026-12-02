@@ -224,10 +224,10 @@ class ConditionalTests(unittest.TestCase):
         self.assertAlmostEqual(arrays["density"].mean() * volume, 1, delta=1e-12)
         data_bohr, header = read_cube_grid_fast(first["cube"])
         data_ang, _ = read_cube_grid_fast(second["cube"])
-        self.assertEqual(BOHR_TO_ANGSTROM, Bohr)
+        self.assertAlmostEqual(BOHR_TO_ANGSTROM, Bohr, delta=1e-9)
         dv = abs(np.linalg.det(header.voxel_vectors_angstrom))
-        self.assertAlmostEqual(float(data_bohr.sum() * dv / Bohr**3), 1, delta=1e-12)
-        np.testing.assert_allclose(data_bohr, data_ang * Bohr**3, rtol=1e-15, atol=0)
+        self.assertAlmostEqual(float(data_bohr.sum() * dv / BOHR_TO_ANGSTROM**3), 1, delta=1e-12)
+        np.testing.assert_allclose(data_bohr, data_ang * BOHR_TO_ANGSTROM**3, rtol=1e-15, atol=0)
         for result, unit in ((first, "bohr^-3"), (second, "angstrom^-3")):
             manifest = json.loads(result["json"].read_text())
             self.assertEqual(manifest["cube_density_unit"], unit)
@@ -235,16 +235,20 @@ class ConditionalTests(unittest.TestCase):
             self.assertEqual(manifest["arrays"]["sha256"], sha256_file(result["npz"]))
             self.assertIn(f"density_unit={unit}", result["cube"].read_text().splitlines()[1])
         paths = [*(EXAMPLES / "average_density").rglob("*.cube"), *LIF_ORBITALS.glob("*.cube")]
+        ase_to_codata = BOHR_TO_ANGSTROM / Bohr
         for cube in paths:
             with self.subTest(cube=cube.name), cube.open() as stream:
                 ase = read_cube(stream)
                 new, metadata = read_cube_grid_fast(cube)
                 np.testing.assert_allclose(new, ase["data"], atol=1e-12, rtol=0)
-                np.testing.assert_allclose(metadata.origin_angstrom, ase["origin"], atol=1e-12, rtol=0)
-                np.testing.assert_allclose(metadata.voxel_vectors_angstrom, ase["spacing"], atol=1e-12, rtol=0)
-                np.testing.assert_allclose(metadata.cell_angstrom, ase["atoms"].cell, atol=1e-12, rtol=0)
-                np.testing.assert_allclose(metadata.atom_positions_angstrom, ase["atoms"].positions,
-                                           atol=1e-12, rtol=0)
+                for actual, ase_geometry in (
+                    (metadata.origin_angstrom, ase["origin"]),
+                    (metadata.voxel_vectors_angstrom, ase["spacing"]),
+                    (metadata.cell_angstrom, ase["atoms"].cell),
+                    (metadata.atom_positions_angstrom, ase["atoms"].positions),
+                ):
+                    np.testing.assert_allclose(actual, np.asarray(ase_geometry) * ase_to_codata,
+                                               atol=1e-12, rtol=0)
                 np.testing.assert_array_equal(metadata.atom_numbers, ase["atoms"].numbers)
         header_only = self.root / "header.cube"
         header_only.write_text("\n".join(first["cube"].read_text().splitlines()[:6]) + "\n")
@@ -260,10 +264,17 @@ class ConditionalTests(unittest.TestCase):
         rotated = orbitals * phase[..., None, None, None]
         xy = phase[:, :2, None] * phase[:, None, 2:].conj()
         initial, gauged = _state(mesh, x, y), _state(mesh, x * xy, y * xy.conj())
+        opposite = _state(mesh, x.conj(), y.conj(), convention="pv_conj_pc")
+        gauged_opposite = _state(mesh, x.conj() * xy.conj(), y.conj() * xy,
+                                 convention="pv_conj_pc")
         for fix in ("electron", "hole"):
-            base = self._compute(initial, orbitals, fix_particle=fix)["arrays"]["density"]
-            changed = self._compute(gauged, rotated, fix_particle=fix)["arrays"]["density"]
-            np.testing.assert_allclose(base, changed, atol=1e-13, rtol=0)
+            base = self._compute(initial, orbitals, fix_particle=fix)["arrays"]
+            for state, grids in ((gauged, rotated), (opposite, orbitals), (gauged_opposite, rotated)):
+                with self.subTest(fix=fix, convention=state.amplitude_convention, rotated=grids is rotated):
+                    changed = self._compute(state, grids, fix_particle=fix)["arrays"]
+                    for observable in ("amplitude", "density"):
+                        np.testing.assert_allclose(base[observable], changed[observable],
+                                                   atol=1e-13, rtol=0)
         fields = []
         for name, state, grids in (("original", initial, orbitals), ("gauged", gauged, rotated)):
             folder = self.root / name
@@ -524,6 +535,32 @@ class ConditionalTests(unittest.TestCase):
         result = compute_conditional_density(state, orbitals, atom_index=2, offset=(0.25, 0, 0))
         self.assertEqual(result["document"]["kind"], "periodic_bse_conditional_density")
         self.assertAlmostEqual(result["document"]["normalized_integral"], 1.0, delta=1e-12)
+
+    def test_conditional_band_edge_uses_libbse_occupations_in_both_input_formats(self):
+        run = self.root / "occupations"
+        shutil.copytree(LIF, run)
+        band_out = run / "aims_export" / "band_out"
+        energy_qp = run / "aims_gw" / "energy_qp"
+        for path in (band_out, energy_qp):
+            with self.subTest(path=path.name):
+                lines = path.read_text().splitlines(keepends=True)
+                for occupation in ("5e-5", "0.5"):
+                    changed = []
+                    for line in lines:
+                        fields = line.split()
+                        if len(fields) == 4 and fields[0] == "7":
+                            fields[1] = occupation
+                            line = " ".join(fields) + "\n"
+                        changed.append(line)
+                    path.write_text("".join(changed))
+                    if occupation == "5e-5":
+                        state = load_conditional_state(run, 0)
+                        self.assertEqual((state.v_start, state.c_start), (4, 7))
+                    else:
+                        with self.assertRaisesRegex(ValueError, f"Fractional occupations in {path.name}"):
+                            load_conditional_state(run, 0)
+                if path == band_out:
+                    path.unlink()
 
     def test_explicit_cube_stages_on_destination_filesystem_and_rolls_back(self):
         state = load_conditional_state(LIF, 0)

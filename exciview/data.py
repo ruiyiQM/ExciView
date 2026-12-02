@@ -187,11 +187,11 @@ class ExcitonState:
 
     def canonical_y_coefficients(self):
         """Return the canonical Full-BSE Y, or None for TDA."""
-        if self.coefficients_y is not None and self.amplitude_convention not in (
-            "pv_pc_conj", "pv_conj_pc"
-        ):
-            raise ValueError("Unknown exciton amplitude convention.")
-        return self.coefficients_y
+        if self.amplitude_convention == "pv_pc_conj":
+            return self.coefficients_y
+        if self.amplitude_convention == "pv_conj_pc":
+            return None if self.coefficients_y is None else np.conj(self.coefficients_y)
+        raise ValueError("Unknown exciton amplitude convention.")
 
     def require_tda(self):
         """Reject Full-BSE states in analyses based on TDA weights."""

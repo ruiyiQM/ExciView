@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 from ase.units import Bohr
 
+from exciview._constants import BOHR_TO_ANGSTROM
 from exciview.analysis.conditional import compute_conditional_density, load_conditional_state
 from exciview.io.cube_tools import read_cube_grid, read_cube_grid_fast
 
@@ -103,9 +104,12 @@ class ExampleTests(unittest.TestCase):
             self.assertEqual(new_json, old_json)
             density, header = read_cube_grid_fast(actual.with_suffix(".cube"))
             old_density, old_header = read_cube_grid_fast(expected.with_suffix(".cube"))
-            np.testing.assert_allclose(density, old_density, atol=1e-12, rtol=1e-12)
+            # The reference cube was written with the CODATA 2014 conversion.
+            reference_scale = BOHR_TO_ANGSTROM / 0.5291772105638411
+            np.testing.assert_allclose(density, old_density * reference_scale**3,
+                                       atol=1e-12, rtol=1e-12)
             for key in ("origin_angstrom", "voxel_vectors_angstrom", "atom_positions_angstrom"):
-                np.testing.assert_allclose(getattr(header, key), getattr(old_header, key),
+                np.testing.assert_allclose(getattr(header, key), getattr(old_header, key) / reference_scale,
                                            atol=1e-12, rtol=1e-12)
             np.testing.assert_array_equal(header.atom_numbers, old_header.atom_numbers)
             self.assertEqual(density.shape, (16, 16, 16))
