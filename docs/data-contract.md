@@ -82,18 +82,34 @@ including wrapped coordinates and six-decimal output rounding. Each
 grid. Molecular Γ-only inputs can use real `eigenstate` cubes and place the
 fixed coordinate within the sampled box. `--cube-unit angstrom^-3/2` is the
 default orbital unit. Use `bohr^-3/2` for `cube_content_unit bohr`.
+The run and producer validator check primitive orbital norms against
+`[0.5, 1.5]` by default and report the observed range. For coarse grids,
+`--no-check-orbital-norm` records an explicit override. Producer validation
+checks the orbital cubes and KS file coverage. Binding their phases to the
+BSE amplitudes requires the native gauge declared by the producer.
+`--allow-unverified-gauge` records an explicit override for unknown gauge.
 
-ExciView verifies discrete Parseval closure and divides the squared
-two-particle amplitude by its BvK integral. The nodal guard compares that
-integral to a cell average constructed from the orbital norms. Periodic
-distance descriptors use a 27-neighbor Euclidean minimum-image search.
+ExciView interpolates the cell-periodic part of each orbital before restoring
+its Bloch phase. `--states` sums the selected states' squared two-particle
+amplitudes before division by their combined BvK integral. This sum is
+invariant under unitary rotations of a degenerate subspace. ExciView verifies
+discrete Parseval closure and compares the raw integral to the sum of
+cell-average weights for the nodal guard. Periodic distances use a
+Minkowski-reduced basis and a 27-neighbor Euclidean minimum-image search,
+with an analytic path for orthogonal cells. State aggregation applies to
+conditional densities. Mulliken and average-density analyses use single states.
+When the excitation energy table is available, single-state conditional runs
+warn about companions within 0.0001 eV by default. `--degeneracy-tol` sets
+that tolerance and requires the energy table.
 
 The conditional JSON identifies the source format and amplitude convention
 and records the raw and normalized integrals, node-relative weight, Parseval
-error, descriptors, units, and relative source SHA-256 hashes. The NPZ contains
+error, descriptors, units, and relative source and orbital-cube SHA-256 hashes.
+It distinguishes conditional probability for TDA from conditional transition
+intensity for Full-BSE. The NPZ contains `states`,
 `density`, `origin_angstrom`, `cell_angstrom`, `fixed_position_angstrom`,
 `fixed_orbital_values`, `kpoints`, `atom_positions_angstrom`, `atom_numbers`,
-and optional `amplitude` for the unnormalized contracted wavefunction.
+and optional raw `amplitude` for one state or `amplitudes` for multiple states.
 The optional Gaussian cube always uses Bohr geometry and labels its density
 unit in the header. The default is `bohr^-3`. Cropping preserves the density scale.
 

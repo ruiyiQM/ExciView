@@ -26,7 +26,7 @@ import numpy as np
 
 
 def load_lif_dataset(repo_root: Path) -> dict:
-    """Load the committed rock-salt LiF conditional density arrays."""
+    """Load the committed LiF conditional density summed over T1u states 0, 1, and 2."""
     npz_path = (
         repo_root / "examples" / "conditional_density" / "expected" / "conditional-density.npz"
     )

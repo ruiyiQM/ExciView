@@ -9,7 +9,6 @@ from pathlib import Path
 import numpy as np
 from ase.units import Bohr
 
-from exciview._constants import BOHR_TO_ANGSTROM
 from exciview.analysis.conditional import compute_conditional_density, load_conditional_state
 from exciview.io.cube_tools import read_cube_grid, read_cube_grid_fast
 
@@ -63,7 +62,7 @@ class ExampleTests(unittest.TestCase):
                 arrays["electron_orbitals"].sum(axis=1), arrays["electron_atoms"]
             )
 
-    def test_conditional_density_example_matches_localized_lif_reference(self):
+    def test_conditional_density_example_matches_degenerate_lif_reference(self):
         with tempfile.TemporaryDirectory() as temporary:
             result = subprocess.run(
                 [sys.executable, str(LIF / "run.py"), temporary],
@@ -83,11 +82,18 @@ class ExampleTests(unittest.TestCase):
                 integral = new["density"].mean() * abs(np.linalg.det(new["cell_angstrom"]))
                 self.assertAlmostEqual(integral, 1, delta=1e-12)
                 self.assertEqual(set(new["atom_numbers"]), {3, 9})
+                np.testing.assert_array_equal(new["states"], [0, 1, 2])
+                # Swapping the second and third primitive axes exchanges Cartesian y and z.
+                np.testing.assert_allclose(new["density"], new["density"].swapaxes(1, 2),
+                                           atol=1e-9, rtol=0)
             new_json, old_json = (json.loads(path.with_suffix(".json").read_text())
                                   for path in (actual, expected))
             self.assertLess(new_json["parseval_relative_error"], 1e-12)
             self.assertAlmostEqual(new_json["normalized_integral"], 1, delta=1e-12)
-            self.assertAlmostEqual(new_json["descriptors"]["rms_radius_angstrom"], 2.46, delta=0.01)
+            self.assertEqual(new_json["states"], [0, 1, 2])
+            self.assertAlmostEqual(new_json["descriptors"]["rms_radius_angstrom"], 2.018, delta=0.001)
+            centroid = new_json["descriptors"]["centroid_shift_angstrom"]
+            self.assertAlmostEqual(centroid[1], centroid[2], delta=1e-9)
             for manifest, prefix in ((new_json, actual), (old_json, expected)):
                 self.assertEqual(manifest["arrays"].pop("sha256"), hashlib.sha256(
                     prefix.with_suffix(".npz").read_bytes()
@@ -104,12 +110,9 @@ class ExampleTests(unittest.TestCase):
             self.assertEqual(new_json, old_json)
             density, header = read_cube_grid_fast(actual.with_suffix(".cube"))
             old_density, old_header = read_cube_grid_fast(expected.with_suffix(".cube"))
-            # The reference cube was written with the CODATA 2014 conversion.
-            reference_scale = BOHR_TO_ANGSTROM / 0.5291772105638411
-            np.testing.assert_allclose(density, old_density * reference_scale**3,
-                                       atol=1e-12, rtol=1e-12)
+            np.testing.assert_allclose(density, old_density, atol=1e-12, rtol=1e-12)
             for key in ("origin_angstrom", "voxel_vectors_angstrom", "atom_positions_angstrom"):
-                np.testing.assert_allclose(getattr(header, key), getattr(old_header, key) / reference_scale,
+                np.testing.assert_allclose(getattr(header, key), getattr(old_header, key),
                                            atol=1e-12, rtol=1e-12)
             np.testing.assert_array_equal(header.atom_numbers, old_header.atom_numbers)
             self.assertEqual(density.shape, (16, 16, 16))
@@ -122,6 +125,15 @@ class ExampleTests(unittest.TestCase):
         tda = load_conditional_state(source, 0, spin="singlet", bse_mode="tda", v_start=4, c_start=7)
         with self.assertRaisesRegex(ValueError, "Fixed position has negligible orbital weight"):
             compute_conditional_density(tda, orbitals, fix_particle="hole", atom_index=2)
+        with self.assertWarnsRegex(RuntimeWarning, "near-degenerate companions"):
+            single = compute_conditional_density(tda, orbitals, atom_index=2, offset=(0.25, 0, 0))
+        single_report = single["document"]
+        self.assertEqual((single_report["state"], single_report["states"]), (0, [0]))
+        self.assertEqual(single_report["near_degenerate_states"], [1, 2])
+        self.assertAlmostEqual(single_report["descriptors"]["rms_radius_angstrom"], 2.46157, delta=1e-5)
+        self.assertAlmostEqual(single_report["raw_integral_angstrom_inv3"], 0.11317849, delta=1e-8)
+        density = single["arrays"]["density"]
+        self.assertGreater(np.max(np.abs(density - density.swapaxes(1, 2))), 0.08)
         full = load_conditional_state(source, 0, spin="singlet", bse_mode="full", v_start=4, c_start=7)
         for exciton, particle, atom, offset in ((full, "hole", 2, (0.25, 0, 0)),
                                                 (tda, "electron", 1, None)):

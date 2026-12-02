@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import struct
 import tempfile
 import warnings
 from dataclasses import dataclass
@@ -201,25 +202,86 @@ def _parse_bool(key, value):
     raise ValueError(f"Invalid boolean for {key} in libbse.in: {value!r}.")
 
 
-def basis_identifies_aims(input_dir):
-    """Check for the LibBSE basis_out header of three integers and an aims tag."""
-    try:
-        with (Path(input_dir) / "basis_out").open("rb") as stream:
-            header = b" ".join(islice((word for line in stream for word in line.split()), 4))
-    except OSError:
-        return False
+def _read_basis_header(path):
+    with path.open("rb") as stream:
+        header = b" ".join(islice((word for line in stream for word in line.split()), 4))
+    values = []
     offset = 0
     for _ in range(3):
         match = _BASIS_INTEGER.match(header, offset)
-        if match is None:
-            return False
-        try:
-            if not -(2**31) <= int(match[1]) < 2**31:
-                return False
-        except ValueError:
-            return False
+        if match is None or not -(2**31) <= int(match[1]) < 2**31:
+            raise ValueError(f"Invalid basis_out header: {path}")
+        values.append(int(match[1]))
         offset = match.end()
-    return header[offset:].split()[:1] == [b"aims"]
+    return values, next(iter(header[offset:].split()), None)
+
+
+def basis_identifies_aims(input_dir):
+    """Check for the LibBSE basis_out header of three integers and an aims tag."""
+    try:
+        _, tag = _read_basis_header(Path(input_dir) / "basis_out")
+    except (OSError, ValueError):
+        return False
+    return tag == b"aims"
+
+
+def _binary_ks_indices(path, nk, nband, nbasis):
+    header = struct.Struct("<6i")
+    record = struct.Struct("<iq")
+    with path.open("rb") as stream:
+        data = stream.read(header.size)
+        if len(data) != header.size:
+            raise ValueError(f"Truncated binary KS eigenvector header: {path}")
+        marker, kind, count, nspin, nstates, basis = header.unpack(data)
+        if (marker, kind, nspin, nstates, basis) != (-12345679, 28, 1, nband, nbasis):
+            raise ValueError(f"Invalid binary KS eigenvector header or dimensions: {path}")
+        payload = nstates * basis * 16
+        start = header.size + count * record.size
+        if not 0 <= count <= nk or os.fstat(stream.fileno()).st_size != start + count * payload:
+            raise ValueError(f"Invalid binary KS eigenvector byte size or k-point count: {path}")
+        for block in range(count):
+            index, offset = record.unpack(stream.read(record.size))
+            if offset != start + block * payload:
+                raise ValueError(f"Invalid binary KS eigenvector offset: {path}")
+            yield index
+
+
+def _text_ks_indices(path, nband, nbasis):
+    with path.open() as stream:
+        for header in stream:
+            if not header.strip():
+                continue
+            if not header.strip().isdecimal():
+                raise ValueError(f"Invalid text KS eigenvector k-point header: {path}")
+            index = int(header)
+            for _ in range(nband * nbasis):
+                words = stream.readline().split()
+                if len(words) != 2 or not all(math.isfinite(float(re.sub(
+                    r"(?<=\d)([+-]\d{3})$", r"E\1", word.lower().replace("d", "e")
+                ))) for word in words):
+                    raise ValueError(f"Invalid text KS eigenvector payload: {path}")
+            yield index
+
+
+def _validate_ks_eigenvectors(directory, nk, nband, nbasis):
+    binary = sorted(path for path in directory.glob("KS_eigenvector_*.dat") if path.is_file())
+    ascii_files = sorted(path for path in directory.glob("KS_eigenvector_*.txt") if path.is_file())
+    if binary and ascii_files:
+        raise ValueError("Cannot mix LibRPA KS_eigenvector_*.dat and KS_eigenvector_*.txt files.")
+    files = binary or ascii_files
+    if not files:
+        raise ValueError("No LibRPA KS_eigenvector_*.dat or KS_eigenvector_*.txt files to validate.")
+    seen = set()
+    for path in files:
+        indices = (_binary_ks_indices(path, nk, nband, nbasis) if binary
+                   else _text_ks_indices(path, nband, nbasis))
+        for index in indices:
+            if not 1 <= index <= nk or index in seen:
+                raise ValueError(f"Invalid or duplicate KS eigenvector k-point {index}: {path}")
+            seen.add(index)
+    if len(seen) != nk:
+        raise ValueError(f"Incomplete KS eigenvector k-point coverage ({len(seen)} of {nk}).")
+    return files
 
 
 def _energy_qp_path(run, data_dir, params):
