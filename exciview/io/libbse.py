@@ -8,6 +8,7 @@ import re
 import struct
 import tempfile
 import warnings
+import zlib
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
@@ -443,7 +444,9 @@ def _read_rank_amplitudes(files, dimension, nstates, state_idx):
                 ):
                     raise ValueError(f"{path}: state {index}: expected {count} complex amplitudes.")
                 try:
-                    values = np.fromstring(line.translate(_AMPLITUDE_TRANSLATION) + " nan", sep=" ")
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", DeprecationWarning)
+                        values = np.fromstring(line.translate(_AMPLITUDE_TRANSLATION) + " nan", sep=" ")
                 except ValueError as error:
                     raise ValueError(f"{path}: state {index}: invalid complex amplitudes.") from error
                 if (values.size != 2 * count + 1 or not np.isnan(values[-1])
@@ -661,7 +664,7 @@ def _read_npz_coefficients(members, key, state_idx, state_ids):
 def _read_npz(filename, state_idx):
     try:
         return _read_npz_archive(filename, state_idx)
-    except (BadZipFile, EOFError) as error:
+    except (BadZipFile, EOFError, zlib.error) as error:
         raise ValueError(f"Invalid or truncated LibBSE archive: {filename}") from error
 
 

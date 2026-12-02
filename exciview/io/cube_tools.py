@@ -142,11 +142,17 @@ def read_cube_grid_fast(path) -> tuple[np.ndarray, CubeHeader]:
     return values[:-1].reshape(shape), header
 
 
+def _wrap_primitive_fraction(fraction, period):
+    nearest = np.rint(fraction)
+    wrapped = np.where(np.isclose(fraction, nearest, atol=1e-8, rtol=0), nearest, fraction) % period
+    # Floating-point modulo can round up to the excluded upper boundary.
+    upper = np.nextafter(np.asarray(period, dtype=wrapped.dtype), wrapped.dtype.type(0))
+    return np.minimum(wrapped, upper, out=wrapped)
+
+
 def replicated_cube_atoms(origin, cell, shape, atom_numbers, atom_positions):
     """Place primitive atoms in the half-open periodic box starting at origin."""
-    fraction = (atom_positions - origin) @ np.linalg.inv(cell)
-    fraction = np.where(np.isclose(fraction, np.rint(fraction), atol=1e-8, rtol=0),
-                        np.rint(fraction), fraction) % 1
+    fraction = _wrap_primitive_fraction((atom_positions - origin) @ np.linalg.inv(cell), 1)
     translations = np.indices(tuple(shape)).reshape(3, -1).T
     positions = origin + (fraction + translations[:, None, :]) @ cell
     return np.tile(atom_numbers, len(translations)), positions.reshape(-1, 3)
@@ -170,11 +176,10 @@ def _crop_window(origin, prim_cell, kmesh, crop_cells, fixed_position):
 
 
 def _crop_atoms(origin, prim_cell, mesh, crop, numbers, positions):
-    full_cell = np.asarray(mesh)[:, None] * prim_cell
-    numbers, positions = replicated_cube_atoms(origin, full_cell, (1, 1, 1), numbers, positions)
-    coordinates = (positions - origin) @ np.linalg.inv(prim_cell)
-    inside = np.all(coordinates < crop - 1e-8, axis=1)
-    return numbers[inside], positions[inside]
+    mesh, crop = np.asarray(mesh), np.asarray(crop)
+    coordinates = _wrap_primitive_fraction((positions - origin) @ np.linalg.inv(prim_cell), mesh)
+    inside = np.all(coordinates < crop, axis=1)
+    return numbers[inside], origin + coordinates[inside] @ prim_cell
 
 
 def write_bvk_cube(path, density, origin, voxel_vectors, atom_numbers, atom_positions, *,

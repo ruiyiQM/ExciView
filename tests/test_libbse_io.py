@@ -8,6 +8,8 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import warnings
+import zlib
 from contextlib import redirect_stdout
 from importlib.util import find_spec
 from pathlib import Path
@@ -348,6 +350,12 @@ class LibBSEIOTests(unittest.TestCase):
                 _read_rank_amplitudes((rank,), 1, 2, 1)
         rank.write_text("unparsed row\n(1,0)\n")
         self.assertEqual(_read_rank_amplitudes((rank,), 1, 2, 1).item(), 1)
+        rank.write_text("(1+2,)\n")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            with self.assertRaisesRegex(ValueError, "invalid complex amplitudes"):
+                _read_rank_amplitudes((rank,), 1, 1, None)
+        self.assertFalse(any(issubclass(warning.category, DeprecationWarning) for warning in caught))
 
     def test_subset_archive_uses_original_state_indices_and_energies(self):
         vectors = np.diag([1, 1j, -1]).astype(complex)
@@ -378,6 +386,9 @@ class LibBSEIOTests(unittest.TestCase):
         original = path.read_bytes()
         self.assertFalse(x.flags.f_contiguous)
         np.testing.assert_array_equal(ExcitonState.from_npz(path, 2).coefficients, x[2])
+        with patch("zipfile.ZipExtFile.read", side_effect=zlib.error("invalid deflate data")):
+            with self.assertRaisesRegex(ValueError, "Invalid or truncated LibBSE archive"):
+                ExcitonState.from_npz(path, 2)
         np.savez(path, coefficients=np.asfortranarray(x), **fields)
         np.testing.assert_array_equal(ExcitonState.from_npz(path, 2).coefficients, x[2])
         path.write_bytes(original[:-20])

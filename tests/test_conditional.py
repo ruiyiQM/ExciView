@@ -40,7 +40,14 @@ from exciview.analysis.conditional import (
 )
 from exciview.conditional_cli import main as conditional_main
 from exciview.data import ExcitonState, KPoint
-from exciview.io.cube_tools import BOHR_TO_ANGSTROM, read_cube_grid_fast, read_cube_origin_fast, write_bvk_cube
+from exciview.io.cube_tools import (
+    BOHR_TO_ANGSTROM,
+    _crop_atoms,
+    read_cube_grid_fast,
+    read_cube_origin_fast,
+    replicated_cube_atoms,
+    write_bvk_cube,
+)
 from exciview.io.libbse import convert_libbse_to_npz
 from exciview.main import main as interactive_main
 from exciview.results import sha256_file
@@ -1106,6 +1113,59 @@ class ConditionalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot exceed"):
             write_bvk_cube(path, density, np.zeros(3), np.eye(3), numbers, positions,
                            crop_cells=(3, 1, 1), kmesh=(2, 1, 1), fixed_position=(0, 0, 0))
+
+    def test_crop_atoms_preserves_diamond_stoichiometry_near_relaxed_boundaries(self):
+        prim_cell = (5.431 / 2) * (np.ones((3, 3)) - np.eye(3))
+        ideal = np.array([[0.0, 0.0, 0.0], [0.25, 0.25, 0.25]]) @ prim_cell
+        relaxed = ideal.copy()
+        relaxed[0, 0] -= 1e-7
+        requested_origin = np.array([0.1, 0.2, 0.3])
+        rounded_origin = np.round(requested_origin / BOHR_TO_ANGSTROM, 6) * BOHR_TO_ANGSTROM
+        primitive_numbers = np.array([14, 14])
+        inverse = np.linalg.inv(prim_cell)
+
+        def check_atoms(origin, crop, numbers, positions):
+            self.assertEqual(len(numbers), 2 * math.prod(crop))
+            np.testing.assert_array_equal(numbers, 14)
+            fraction = (positions - origin) @ inverse
+            # Quantize at the geometry's precision and identify opposite faces.
+            sites = np.rint(fraction * 1e6).astype(int) % (crop * 1_000_000)
+            self.assertEqual(len(np.unique(sites, axis=0)), len(numbers))
+
+        for name, origin, primitive_positions in (
+            ("relaxed", np.zeros(3), relaxed),
+            ("rounded origin", rounded_origin, ideal + requested_origin),
+        ):
+            for size in (2, 4, 8):
+                mesh = np.full(3, size)
+                numbers, positions = replicated_cube_atoms(origin, prim_cell, mesh,
+                                                           primitive_numbers, primitive_positions)
+                for crop in (mesh // 2, mesh):
+                    with self.subTest(case=name, mesh=size, crop=crop[0]):
+                        cropped_numbers, cropped_positions = _crop_atoms(origin, prim_cell, mesh, crop,
+                                                                          numbers, positions)
+                        check_atoms(origin, crop, cropped_numbers, cropped_positions)
+                        cube = self.root / "silicon.cube"
+                        fixed = origin + ((crop - 1) / 2 + 0.25) @ prim_cell
+                        write_bvk_cube(cube, np.ones(tuple(mesh)), origin, prim_cell, numbers, positions,
+                                       kmesh=mesh, crop_cells=crop, fixed_position=fixed)
+                        _, header = read_cube_grid_fast(cube)
+                        check_atoms(header.origin_angstrom, crop, header.atom_numbers,
+                                    header.atom_positions_angstrom)
+
+    def test_crop_atoms_snaps_near_zero_and_supercell_boundaries(self):
+        mesh = (4, 4, 4)
+        for boundary in (-1e-17, np.nextafter(4.0, 0.0), np.nextafter(4.0, 5.0)):
+            with self.subTest(boundary=boundary):
+                positions = np.array([[boundary, 0.25, 0.5]])
+                numbers, cropped = _crop_atoms(np.zeros(3), np.eye(3), mesh, mesh, np.array([14]), positions)
+                np.testing.assert_array_equal(numbers, [14])
+                np.testing.assert_array_equal(cropped, [[0.0, 0.25, 0.5]])
+        mesh = (2**32, 1, 1)
+        positions = np.array([[-1e-7, 0.25, 0.5]])
+        numbers, cropped = _crop_atoms(np.zeros(3), np.eye(3), mesh, mesh, np.array([14]), positions)
+        np.testing.assert_array_equal(numbers, [14])
+        self.assertEqual(cropped[0, 0], np.nextafter(float(mesh[0]), 0.0))
 
     def test_cube_writer_keeps_seven_z_values_on_two_lines_per_row(self):
         density = np.arange(84, dtype=float).reshape(3, 4, 7) / 13
