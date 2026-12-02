@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import struct
 import tempfile
@@ -13,13 +14,12 @@ import unittest
 from copy import copy
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
+from importlib.util import find_spec
 from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-from ase.io.cube import read_cube
-from ase.units import Bohr
 
 from exciview.analysis.conditional import (
     _CUBE_NAME,
@@ -354,7 +354,7 @@ class ConditionalTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         canonical_kpoints(invalid, mesh)
 
-    def test_03_parseval_normalization_cube_units_and_ase_parity(self):
+    def test_03_parseval_normalization_and_cube_units(self):
         state = load_conditional_state(LIF, 0)
         options = dict(atom_index=2, offset=(0.25, 0, 0), write_cube=True, save_wavefunction=True)
         first, second = (compute_conditional_density(
@@ -373,7 +373,6 @@ class ConditionalTests(unittest.TestCase):
         self.assertAlmostEqual(integrated, report["raw_integral_angstrom_inv3"], delta=1e-12)
         data_bohr, header = read_cube_grid_fast(first["cube"])
         data_ang, _ = read_cube_grid_fast(second["cube"])
-        self.assertAlmostEqual(BOHR_TO_ANGSTROM, Bohr, delta=1e-9)
         dv = abs(np.linalg.det(header.voxel_vectors_angstrom))
         self.assertAlmostEqual(float(data_bohr.sum() * dv / BOHR_TO_ANGSTROM**3), 1, delta=1e-12)
         np.testing.assert_allclose(data_bohr, data_ang * BOHR_TO_ANGSTROM**3, rtol=1e-15, atol=0)
@@ -383,6 +382,18 @@ class ConditionalTests(unittest.TestCase):
             self.assertEqual(manifest["npz_density_unit"], "angstrom^-3")
             self.assertEqual(manifest["arrays"]["sha256"], sha256_file(result["npz"]))
             self.assertIn(f"density_unit={unit}", result["cube"].read_text().splitlines()[1])
+        header_only = self.root / "header.cube"
+        header_only.write_text("\n".join(first["cube"].read_text().splitlines()[:6]) + "\n")
+        np.testing.assert_array_equal(read_cube_origin_fast(header_only)[2], data_bohr.shape)
+        with self.assertRaises(ValueError):
+            read_cube_grid_fast(header_only)
+
+    @unittest.skipUnless(find_spec("ase"), "ASE is required for Cube reader parity")
+    def test_cube_reader_matches_ase(self):
+        from ase.io.cube import read_cube
+        from ase.units import Bohr
+
+        self.assertAlmostEqual(BOHR_TO_ANGSTROM, Bohr, delta=1e-9)
         paths = [*(EXAMPLES / "average_density").rglob("*.cube"), *LIF_ORBITALS.glob("*.cube")]
         ase_to_codata = BOHR_TO_ANGSTROM / Bohr
         for cube in paths:
@@ -399,11 +410,6 @@ class ConditionalTests(unittest.TestCase):
                     np.testing.assert_allclose(actual, np.asarray(ase_geometry) * ase_to_codata,
                                                atol=1e-12, rtol=0)
                 np.testing.assert_array_equal(metadata.atom_numbers, ase["atoms"].numbers)
-        header_only = self.root / "header.cube"
-        header_only.write_text("\n".join(first["cube"].read_text().splitlines()[:6]) + "\n")
-        np.testing.assert_array_equal(read_cube_origin_fast(header_only)[2], data_bohr.shape)
-        with self.assertRaises(ValueError):
-            read_cube_grid_fast(header_only)
 
     def test_04_libbse_gauge_in_memory_and_six_decimal_cubes(self):
         mesh = (2, 2, 1)
@@ -784,6 +790,25 @@ class ConditionalTests(unittest.TestCase):
         self.assertEqual(prepare_conditional_cube_inputs(
             geometry, (2, 1, 1), 1, 1, 1, 2, charge=1, output=output
         ), output)
+
+    def test_prepare_nonorthogonal_anisotropic_origin_and_verification_kpoints(self):
+        geometry = self.root / "geometry.in"
+        geometry.write_text("lattice_vector 4 0 0\nlattice_vector 1 6 0\n"
+                            "lattice_vector 2 3 8\natom 0 0 0 He\n")
+        output = self.root / "anisotropic.in"
+        prepare_conditional_cube_inputs(
+            geometry, (2, 3, 4), 1, 1, 1, 2,
+            grid=(5, 4, 2), origin=(0.25, -1, 2), output=output,
+        )
+        text = output.read_text()
+        # FHI-aims sums the voxel vector components before scaling each Cartesian axis.
+        self.assertIn("cube origin 4.35 3.5 4", text)
+        for edge in ("5 0.8 0 0", "4 0.25 1.5 0", "2 1 1.5 4"):
+            self.assertIn(f"cube edge {edge}", text)
+        probes = [request for request in text.split("output cube ") if request.startswith("eigenstate_density")]
+        self.assertEqual([int(re.search(r"cube kpoint (\d+)", block)[1]) for block in probes], [13, 5, 2])
+        for translated_center in ("8.35 3.5 4", "5.35 9.5 4", "6.35 6.5 12"):
+            self.assertIn(f"cube origin {translated_center}", text)
 
     def test_prepare_has_unique_cube_filenames_above_ten_thousand_requests(self):
         output = self.root / "cube_cond_snippet.in"
@@ -1174,9 +1199,12 @@ class ConditionalTests(unittest.TestCase):
                        cube_output_unit="angstrom^-3")
         body = path.read_text().splitlines()[7:]
         self.assertEqual([len(line.split()) for line in body], [6, 1] * 12)
-        with path.open() as stream:
-            np.testing.assert_array_equal(read_cube(stream)["data"], density)
         np.testing.assert_array_equal(read_cube_grid_fast(path)[0], density)
+        if find_spec("ase") is not None:
+            from ase.io.cube import read_cube
+
+            with path.open() as stream:
+                np.testing.assert_array_equal(read_cube(stream)["data"], density)
 
     def test_cube_headers_load_lazily_and_unopened_inputs_are_protected(self):
         _geometry(self.root)
@@ -1243,7 +1271,7 @@ class ConditionalTests(unittest.TestCase):
     def test_interactive_menus_six_and_seven(self):
         inputs = ["0", "singlet", "tda", "", "6", "", "8 8 8", "",
                   "7", str(LIF_ORBITALS), "hole", "2", "0.25 0 0",
-                  str(self.root / "menu-density"), "yes", "0"]
+                  str(self.root / "menu-density"), "yes", "n", "0"]
         original = prepare_conditional_cube_inputs
 
         def prepare(*args, **kwargs):
@@ -1259,3 +1287,18 @@ class ConditionalTests(unittest.TestCase):
         self.assertIn(str(self.root / "menu-density.cube"), stdout.getvalue())
         for name in ("menu-cubes.in", "menu-density.json", "menu-density.npz", "menu-density.cube"):
             self.assertTrue((self.root / name).exists(), stdout.getvalue())
+
+    def test_interactive_conditional_advanced_options(self):
+        prefix = self.root / "advanced-density"
+        inputs = ["0", "", "", "", "7", str(LIF_ORBITALS), "hole", "2", "0.25 0 0",
+                  str(prefix), "yes", "y", str(LIF), "angstrom^-3/2", "1 1 1",
+                  str(LIF / "geometry.in"), "0 1 2", "0"]
+        stdout = io.StringIO()
+        with patch("builtins.input", side_effect=inputs) as prompts, redirect_stdout(stdout):
+            interactive_main([str(LIF)])
+        prompts.assert_any_call("Configure advanced options (source_root/cube_unit/crop/geometry/states)? [y/N]: ")
+        document = json.loads(prefix.with_suffix(".json").read_text())
+        self.assertEqual(document["states"], [0, 1, 2])
+        self.assertEqual(document["effective_crop_cells"], [1, 1, 1])
+        self.assertEqual(document["input_cube_unit"], "angstrom^-3/2")
+        self.assertAlmostEqual(document["descriptors"]["rms_radius_angstrom"], 2.018, delta=0.001)

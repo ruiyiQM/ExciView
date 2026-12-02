@@ -4,13 +4,12 @@ import json
 import struct
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-from ase import Atoms
-from ase.io.cube import write_cube
 
 from exciview import __version__
 from exciview._constants import BOHR_TO_ANGSTROM
@@ -226,7 +225,11 @@ class RunMetadataTests(unittest.TestCase):
             finally:
                 outside.unlink(missing_ok=True)
 
+    @unittest.skipUnless(find_spec("ase"), "ASE is required for average density")
     def test_validates_average_density_golden_data_and_json_output(self):
+        from ase import Atoms
+        from ase.io.cube import write_cube
+
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             write_run(directory)
@@ -411,6 +414,69 @@ class RunMetadataTests(unittest.TestCase):
                     0,
                 )
             self.assertIn("retained 1", output.getvalue())
+
+    def test_spectrum_force_protects_inputs_and_refuses_dangling_symlinks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            write_run(directory)
+            control = directory / "control.in"
+            original = control.read_bytes()
+            alias = directory / "control.csv"
+            alias.symlink_to(control)
+            dangling = directory / "dangling.csv"
+            target = directory / "missing.csv"
+            dangling.symlink_to(target)
+            options = ["--broadening", "lorentzian", "--width", "0.2", "--energy-min", "1",
+                       "--energy-max", "3", "--axis", "x", "--force"]
+            for output, message in ((control, "overlaps an input"), (alias, "overlaps an input"),
+                                    (dangling, "not a regular file")):
+                with self.subTest(output=output.name), redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(spectrum_main([str(directory), str(output), *options]), 1)
+                    self.assertIn(message, error.getvalue())
+            self.assertEqual(control.read_bytes(), original)
+            self.assertTrue(dangling.is_symlink())
+            self.assertFalse(target.exists())
+            output = directory / "nested" / "spectra" / "spectrum.csv"
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(spectrum_main([str(directory), str(output), *options]), 0)
+            self.assertTrue(output.is_file())
+
+    def test_report_accepts_reordered_native_k_points_and_flags_degeneracy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            write_run(directory, AIMS_OUTPUT.replace("at 0.000000", "at -0.500000")
+                      .replace("at 0.500000", "at 0.000000"))
+            (directory / "BSE_transition_dipole.dat").write_text(DIPOLES.replace("3.0 0.0", "2.00005 0.0"))
+            report = write_exciton_report(directory, 0, directory / "nested" / "report", 1)
+            document = report["document"]
+            self.assertTrue(document["degeneracy_warning"])
+            self.assertEqual(document["near_degenerate_states"], [1])
+            self.assertFalse(document["subspace_aggregation"])
+            with np.load(report["npz"]) as arrays:
+                np.testing.assert_array_equal(arrays["kpoint_coordinates"][:, 0], [-0.5, 0.0])
+                np.testing.assert_array_equal(arrays["k_weights"], [1.0, 0.0])
+
+    def test_report_flags_degeneracy_from_native_log_without_dipoles(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            write_run(directory, AIMS_OUTPUT.replace("lowest 20\n", "lowest 20\n 2.0\n 2.00005\n"))
+            (directory / "BSE_transition_dipole.dat").unlink()
+            report = write_exciton_report(directory, 0, directory / "report", 1)
+            self.assertEqual(report["document"]["near_degenerate_states"], [1])
+            with np.load(report["npz"]) as arrays:
+                np.testing.assert_array_equal(arrays["excitation_energies_eV"], [2.0, 2.00005])
+                self.assertNotIn("transition_dipoles_real", arrays)
+
+    def test_interactive_average_density_reports_missing_ase(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_run(directory)
+            inputs = ["0", "4", "orbital-{}-{}.cube", "bohr^-3", "0"]
+            output = io.StringIO()
+            with patch("builtins.input", side_effect=inputs), redirect_stdout(output), patch(
+                "exciview.analysis.volumetric.ASE_AVAILABLE", False
+            ):
+                main([directory])
+            self.assertIn("[Error] ASE is required for cube operations.", output.getvalue())
 
     def test_report_rejects_transition_dipole_state_count_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:

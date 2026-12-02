@@ -45,7 +45,7 @@ python -m pip install .
 exciview-conditional run \
   --source examples/conditional_density/input \
   --orbitals examples/conditional_density/input/aims_export \
-  --state 0 --fix hole --atom 2 --offset 0.25 0 0 \
+  --states 0 1 2 --fix hole --atom 2 --offset 0.25 0 0 \
   --spin singlet --bse-mode full --v-start 4 --c-start 7 \
   --output-prefix /tmp/lif-conditional --write-cube --crop-cells 2 2 2
 
@@ -56,7 +56,7 @@ python -m unittest discover -s tests
 <summary>Alternative installs &amp; native FHI-aims walkthrough</summary>
 
 - **Editable or GitHub install:** `python -m pip install -e .` or `python -m pip install git+https://github.com/ruiyiQM/ExciView.git`
-- **NumPy-only** (LibBSE import and conditional density without SciPy/ASE): `python -m pip install numpy && python -m pip install --no-deps .`
+- **Dependencies:** `python -m pip install .` installs the NumPy-only core. `python -m pip install ".[full]"` adds ASE for average-density cubes and SciPy for the sparse ELSI API.
 - **Inside HGAQ/LibBSE:** `bash examples/09_libbse_exciview_analysis/run_examples.sh` (pass `--numpy-only` for LiF conditional density only)
 - **Native FHI-aims ELSI walkthrough** (`tests/fixtures/synthetic_periodic` — in interactive `exciview`, select state `0` and menu `5`, which is read-only and requires no orbital cubes, then `0` to exit):
 

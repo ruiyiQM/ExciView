@@ -4,10 +4,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
-from ase.units import Bohr
 
 from exciview.analysis.conditional import compute_conditional_density, load_conditional_state
 from exciview.io.cube_tools import read_cube_grid, read_cube_grid_fast
@@ -18,7 +18,45 @@ LIF = ROOT / "examples" / "conditional_density"
 
 
 class ExampleTests(unittest.TestCase):
+    def test_mgo_examples_match_expected_bundle_contracts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            for example, filename in (("mulliken", "mulliken"), ("average_density", "average-density")):
+                with self.subTest(example=example):
+                    if example == "average_density" and find_spec("ase") is None:
+                        self.skipTest("ASE is required for average density")
+                    source = ROOT / "examples" / example
+                    run = Path(temporary) / example
+                    result = subprocess.run([sys.executable, str(source / "run.py"), str(run)],
+                                            capture_output=True, text=True, timeout=20)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    actual = run / filename
+                    expected = source / "expected" / filename
+                    new, old = (json.loads(path.with_suffix(".json").read_text())
+                                for path in (actual, expected))
+                    self.assertEqual(new["approximation"], "diagonal_band_approximation")
+                    self.assertIs(new["incoherent_marginal"], True)
+                    for document, path in ((new, actual), (old, expected)):
+                        digest = hashlib.sha256(path.with_suffix(".npz").read_bytes()).hexdigest()
+                        self.assertEqual(document["arrays"].pop("sha256"), digest)
+                    if example == "average_density":
+                        self.assertEqual(new["integrals"].keys(), old["integrals"].keys())
+                        for particle, integral in old.pop("integrals").items():
+                            self.assertAlmostEqual(new["integrals"][particle], integral, delta=1e-12)
+                        new.pop("integrals")
+                        key = "voxel_volume_angstrom3"
+                        self.assertAlmostEqual(new["grid"].pop(key), old["grid"].pop(key), delta=1e-12)
+                    self.assertEqual(new, old)
+                    with np.load(actual.with_suffix(".npz")) as current, np.load(
+                        expected.with_suffix(".npz")
+                    ) as reference:
+                        self.assertEqual(set(current.files), set(reference.files))
+                        for key in reference.files:
+                            np.testing.assert_allclose(current[key], reference[key], rtol=1e-12, atol=1e-12)
+
+    @unittest.skipUnless(find_spec("ase"), "ASE is required for average density")
     def test_average_density_example_has_visible_normalized_fields(self):
+        from ase.units import Bohr
+
         expected = ROOT / "examples" / "average_density" / "expected"
         fields = []
         for name in ("avg_hole_state_0.cube", "avg_elec_state_0.cube"):

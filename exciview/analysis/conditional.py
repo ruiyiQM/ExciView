@@ -18,7 +18,6 @@ import numpy as np
 
 from .._constants import RYDBERG_TO_EV
 from ..data import ExcitonState
-from ..io import parse_bse_transition_dipoles
 from ..io.cube_tools import (
     BOHR_TO_ANGSTROM,
     _crop_atoms,
@@ -39,7 +38,9 @@ from ..io.libbse import (
     _relative_provenance,
     _validate_ks_eigenvectors,
 )
-from ..results import _publish_files, sha256_file, write_result_bundle
+from ..results import (
+    _publish_files, ensure_outputs_do_not_overlap_inputs, sha256_file, write_result_bundle,
+)
 from ..run import RunMetadata, _read_aims_output
 
 
@@ -550,12 +551,7 @@ def _verified_provenance(exciton, source_root, provenance):
         metadata, "directory", None
     )
     if isinstance(metadata, RunMetadata) and not provenance:
-        paths = [metadata.directory / name for name in ("control.in", "geometry.in", "aims.out")]
-        paths.append(metadata.eigenvector_file)
-        dipoles = metadata.directory / "BSE_transition_dipole.dat"
-        if dipoles.is_file():
-            paths.append(dipoles)
-        provenance.update(_relative_provenance(paths, metadata.directory))
+        provenance.update(_relative_provenance(metadata.source_files, metadata.directory))
     portable, inputs = {}, []
     for name, digest in provenance.items():
         original = Path(name)
@@ -661,9 +657,8 @@ def _degenerate_state_ids(exciton, tolerance):
     if energies is not None:
         energies = energies * RYDBERG_TO_EV
     elif isinstance(metadata, RunMetadata):
-        dipoles = metadata.directory / "BSE_transition_dipole.dat"
-        if dipoles.is_file():
-            energies, _ = parse_bse_transition_dipoles(dipoles)
+        if exciton.id < len(metadata.excitation_energies_eV):
+            energies = np.asarray(metadata.excitation_energies_eV)
     if energies is None:
         return None
     state_ids = getattr(metadata, "state_ids", None)
@@ -934,9 +929,10 @@ def compute_conditional_density(
                           RuntimeWarning, stacklevel=2)
     result = {"arrays": arrays, "document": document}
     if output_prefix is not None:
+        inputs = {*input_paths, *(path for state in states for path in state.input_paths)}
         result.update(_write_outputs(
             output_prefix, arrays, document, write_cube, cube_output_unit,
-            None if crop_npz else crop, kmesh, store, input_paths, legacy_npz_only, force,
+            None if crop_npz else crop, kmesh, store, inputs, legacy_npz_only, force,
         ))
     return result
 
@@ -1019,8 +1015,10 @@ def prepare_conditional_cube_inputs(
         else:
             request("_density", v_start, 1, center)
     output = Path(output).expanduser()
-    if output.resolve() == Path(geometry).expanduser().resolve():
-        raise ValueError("The cube snippet path overlaps the input geometry.")
+    geometry_dir = Path(geometry).expanduser().resolve().parent
+    ensure_outputs_do_not_overlap_inputs(
+        [output], [geometry, geometry_dir / "control.in", geometry_dir / "aims.out"],
+    )
     output.write_text("\n".join(lines) + "\n")
     return output
 
@@ -1084,7 +1082,9 @@ def load_conditional_state(source, state: int, *, orbitals=None, spin=None, bse_
         except KeyError as error:
             raise ValueError("libbse.in requires nocc and input_dir.") from error
         band_out = data / "band_out"
+        band_edge_inputs = []
         if band_out.is_file():
+            band_edge_inputs.append(band_out)
             _, points = _read_k_grid(data / "bz_sampling_out")
             inferred, _, _ = _band_out_index(band_out, len(points))
             if c_start is not None and c_start != inferred:
@@ -1103,6 +1103,7 @@ def load_conditional_state(source, state: int, *, orbitals=None, spin=None, bse_
                     continue
                 output = Path(directory).expanduser() / "aims.out"
                 if output.is_file():
+                    band_edge_inputs.append(output)
                     ne = _read_aims_output(output).get("n_electrons")
                     if ne is not None and np.isfinite(ne) and ne % 2 == 0:
                         c_start = int(ne) // 2 + 1
@@ -1113,18 +1114,13 @@ def load_conditional_state(source, state: int, *, orbitals=None, spin=None, bse_
             source, state, c_start - nv if v_start is None else v_start, c_start,
             spin or "singlet", bse_mode or "tda",
         )
-        if band_out.is_file():
-            exciton.provenance.update(_relative_provenance([band_out], source))
+        exciton.input_paths += tuple(band_edge_inputs)
+        exciton.provenance.update(_relative_provenance(band_edge_inputs, source))
     else:
         _check_scalar_directory(source)
         metadata = RunMetadata.from_directory(source, allow_kpoint_reordering=True)
         exciton = ExcitonState.from_run(metadata, state)
-        sources = [metadata.eigenvector_file, *(source / name for name in
-                   ("control.in", "geometry.in", "aims.out"))]
-        dipoles = source / "BSE_transition_dipole.dat"
-        if dipoles.is_file():
-            sources.append(dipoles)
-        exciton.provenance = _relative_provenance(sources, source)
+        exciton.provenance = _relative_provenance(metadata.source_files, source)
     if bse_mode is not None and bse_mode != exciton.bse_approximation:
         raise ValueError("--bse-mode does not match the source approximation.")
     if spin is not None and spin != exciton.run_metadata.bse_channel:
@@ -1284,8 +1280,7 @@ def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,
         for directory in {store.directory, store.geometry.parent}:
             inputs.update(path for name in ("control.in", "aims.out")
                           if (path := directory / name).is_file())
-        if output.resolve() in {path.resolve() for path in inputs}:
-            raise ValueError("The validation JSON output overlaps an input file.")
+        ensure_outputs_do_not_overlap_inputs([output], inputs)
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as directory:
             staged = Path(directory) / "validation.json"
@@ -1306,8 +1301,7 @@ def _write_outputs(prefix, arrays, document, cube, unit, crop, mesh, store, inpu
     inputs = {*input_paths, *chain.from_iterable(store.files.values()), store.geometry}
     if len({p.resolve() for p in outputs}) != len(outputs):
         raise ValueError("Each conditional output must have a distinct path.")
-    if {p.resolve() for p in outputs} & {p.resolve() for p in inputs}:
-        raise ValueError("A conditional output overlaps an input file.")
+    ensure_outputs_do_not_overlap_inputs(outputs, inputs)
     if not force and any(path.exists() or path.is_symlink() for path in outputs):
         raise ValueError(f"Conditional output already exists for prefix: {prefix}")
     prefix.parent.mkdir(parents=True, exist_ok=True)

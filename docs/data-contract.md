@@ -16,7 +16,7 @@ workflows reject shifted or irreducible meshes, SOC, and spin polarization.
 
 ## Required run files
 
-`RunMetadata.from_directory()` requires one directory containing `control.in`, `geometry.in`, completed `aims.out`, and `bse_eigenvector.csc`. `BSE_transition_dipole.dat` is optional unless spectrum or state-report data are requested.
+`RunMetadata.from_directory()` requires one directory containing `control.in`, `geometry.in`, completed `aims.out`, and `bse_eigenvector.csc`. Spectra require `BSE_transition_dipole.dat`. State reports also accept the energies printed in `aims.out` when the dipole file is absent.
 
 The parser cross-checks k-grid, every k-point coordinate and ordering, spin count, electron count, active bands, BSE channel, TDA marker, cell volume, BSE dimension and ELSI dimension.
 
@@ -28,7 +28,7 @@ The file is a 128-byte header (`16 × int64`), followed by:
 2. `nnz` row indices (`int32`);
 3. `nnz` real `float64` values, or interleaved real/imaginary `float64` pairs.
 
-For the pinned ELSI dense-matrix writer used by the validated exporter, column pointers and row indices are one-based on disk. The last column end is `nnz + 1`. ExciView validates the exact file size, monotone/bounded pointers, bounded unique rows per column, and finite values before returning a sparse column.
+For the pinned ELSI dense-matrix writer used by the validated exporter, column pointers and row indices are one-based on disk. The last column end is `nnz + 1`. ExciView validates the exact file size, monotone/bounded pointers, bounded unique rows per column, and finite values before returning a state. `read_elsi_state_dense` returns a one-dimensional NumPy array. `read_elsi_dimension` reads the validated layout. The existing `read_elsi_state` returns a SciPy CSC column and requires the `scipy` extra.
 
 FHI-aims periodic BSE exporter commit `7eb777bb2cd6dd89d266972d4711740847015974` constructs each basis row in nested `(k, valence, conduction)` loops with conduction fastest. ExciView therefore uses C-order `reshape((Nk, Nv, Nc))` and validates `Nk × Nv × Nc` against both `aims.out` and ELSI.
 
@@ -68,6 +68,11 @@ Mulliken analysis requires exact request/file cardinality, snippet-label/coordin
 
 Average-density analysis requires exactly one finite, nonnegative, nonzero cube per request and identical shape, origin, voxel vectors, cell/PBC, atoms and positions. Density integration requires an explicit `bohr^-3` or `angstrom^-3` content unit because the cube format does not encode it reliably.
 
+Both analyses write `approximation="diagonal_band_approximation"` and
+`incoherent_marginal=true`. They form sums of orbital populations or densities
+with diagonal band weights. Coherences between bands and two-particle
+charge-transfer observables are outside this approximation.
+
 ## Coherent conditional probability
 
 LibBSE uses the `pv_pc_conj` X convention. Native FHI-aims ELSI uses
@@ -82,6 +87,13 @@ including wrapped coordinates and six-decimal output rounding. Each
 grid. Molecular Γ-only inputs can use real `eigenstate` cubes and place the
 fixed coordinate within the sampled box. `--cube-unit angstrom^-3/2` is the
 default orbital unit. Use `bohr^-3/2` for `cube_content_unit bohr`.
+For a periodic input with cell vectors `a_i` and voxel counts `N_i`,
+`prepare_conditional_cube_inputs` writes voxel vectors `d_i = a_i / N_i`.
+For Cartesian component `j`, the producer's center convention is
+`cube_origin[j] = first_voxel[j] + (N_j - 1) * sum_i(d_i[j]) / 2`, as in
+FHI-aims `src/output_cube_files_p2.f90`. The verification requests assume
+z-fastest k-point numbering. For a mesh `(m_x, m_y, m_z)`, the first step
+along an active axis uses index `1 + m_y*m_z`, `1 + m_z`, or `2`, respectively.
 The run and producer validator check primitive orbital norms against
 `[0.5, 1.5]` by default and report the observed range. For coarse grids,
 `--no-check-orbital-norm` records an explicit override. Producer validation
@@ -97,7 +109,10 @@ discrete Parseval closure and compares the raw integral to the sum of
 cell-average weights for the nodal guard. Periodic distances use a
 Minkowski-reduced basis and a 27-neighbor Euclidean minimum-image search,
 with an analytic path for orthogonal cells. State aggregation applies to
-conditional densities. Mulliken and average-density analyses use single states.
+conditional densities. Reports, Mulliken and average-density analyses use
+single states. A report with near-degenerate companions records
+`near_degenerate_states`, `degeneracy_warning=true`, and
+`subspace_aggregation=false` while retaining the selected state's weights.
 When the excitation energy table is available, single-state conditional runs
 warn about companions within 0.0001 eV by default. `--degeneracy-tol` sets
 that tolerance and requires the energy table.
@@ -105,8 +120,8 @@ that tolerance and requires the energy table.
 The conditional JSON identifies the source format and amplitude convention
 and records the raw and normalized integrals, node-relative weight, Parseval
 error, descriptors, units, and relative source and orbital-cube SHA-256 hashes.
-It distinguishes conditional probability for TDA from conditional transition
-intensity for Full-BSE. The NPZ contains `states`,
+The `observable` field is `conditional_probability_density` for TDA and
+`conditional_transition_density_intensity` for Full-BSE. The NPZ contains `states`,
 `density`, `origin_angstrom`, `cell_angstrom`, `fixed_position_angstrom`,
 `fixed_orbital_values`, `kpoints`, `atom_positions_angstrom`, `atom_numbers`,
 and optional raw `amplitude` for one state or `amplitudes` for multiple states.
@@ -129,7 +144,20 @@ state indices. Use those original indices when loading the NPZ.
 
 ## Result serialization
 
-Reciprocal-state, Mulliken, average-density and conditional-density analyses write a schema-versioned JSON commit record plus a compressed NPZ array payload. The JSON records the NPZ basename, keys and SHA-256 digest. Arrays must be finite and non-object. Existing outputs are protected unless replacement is explicitly requested. Optical spectra use atomic, self-describing CSV output.
+Reciprocal-state, Mulliken, average-density and conditional-density analyses write a schema-versioned JSON commit record plus a compressed NPZ array payload. The JSON records the NPZ basename, keys and SHA-256 digest. Arrays must be finite and non-object. Explicit replacement applies to regular output files. Resolved input paths and output symlinks are protected even under `--force`. Optical spectra use atomic, self-describing CSV output.
+
+## Migration from LibBSE's legacy ExciView submodule
+
+The old LibBSE gitlink pinned `HGAQ/ExciView@4350c760`. The maintained LibBSE
+integration uses an ExciView subtree. Use these interfaces to reproduce work
+that previously used the old pin.
+
+| Legacy workflow | Current interface |
+| --- | --- |
+| Load one LibBSE exciton for reciprocal analysis | `exciview-report RUN STATE PREFIX --retained-mass 1` for TDA, with `--spin`, `--v-start` and `--c-start` as needed. A TDA archive can also serve as `RUN`. |
+| Archive distributed amplitudes | `exciview-import-libbse` with one-based band starts. Supply `--states` to export selected original zero-based state indices. |
+| Map `bandmlk*.out` or density cubes to a state | Regenerate the request snippet and supply the complete matching files. Matching uses periodic k-point coordinates and resolves path aliases. Outputs record retained mass and the diagonal-band approximation. |
+| Compute a coherent density with one particle fixed | Use `exciview-conditional run` with native-gauge scalar orbital cubes. Pass `--states` for a degenerate subspace or `--bse-mode full` for a Full-BSE directory. |
 
 ## Fixture and redistribution tiers
 

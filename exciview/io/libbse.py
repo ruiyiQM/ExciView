@@ -19,7 +19,8 @@ import numpy as np
 
 from .._constants import LIBBSE_OCCUPATION_TOLERANCE, RYDBERG_TO_EV
 from ..data import KPoint
-from ..results import sha256_file
+from ..results import _publish_files, ensure_outputs_do_not_overlap_inputs, sha256_file
+from .aims_parser import _mulliken_kpoint, _parse_mulliken_block_lines
 
 
 ASCII_NORM_ATOL = 2e-6
@@ -546,28 +547,16 @@ def _read_mulliken(files, kpoints, bands):
         blocks = re.split(r"(?=^\s*k point number:)", path.read_text(), flags=re.M)
         for block in filter(str.strip, blocks):
             lines = block.strip().splitlines()
-            header = re.fullmatch(r"k point number:\s*\d+:\s*\(([^)]+)\)\s*", lines[0])
-            if header is None:
-                raise ValueError(f"Invalid Mulliken k-point header in {path}.")
-            coord = np.array([_mulliken_float(value) for value in header[1].split()])
-            if coord.shape != (3,) or not np.isfinite(coord).all():
-                raise ValueError(f"Invalid Mulliken coordinates in {path}.")
+            coord = np.asarray(_mulliken_kpoint(lines[0], path))
             delta = kpoints - coord
             hits = np.flatnonzero(np.max(np.abs(delta - np.rint(delta)), axis=1) < 1e-6)
             if hits.size != 1:
                 raise ValueError(f"Mulliken k point {coord} does not uniquely match BSE grid: {path}")
-            populations = {}
-            for line in lines[1:]:
-                words = line.split()
-                if not words or not words[0].isdigit() or int(words[0]) not in bands:
-                    continue
-                if len(words) < 6:
-                    raise ValueError(f"Incomplete Mulliken row in {path}: {line}")
-                key = (int(words[0]), int(words[3]))
-                values = np.array([_mulliken_float(value) for value in words[4:]])
-                if key[1] < 1 or key in populations or not np.isfinite(values).all():
-                    raise ValueError(f"Invalid/duplicate Mulliken row in {path}: {line}")
-                populations[key] = values
+            block_data = _parse_mulliken_block_lines(lines[1:], path)
+            populations = {
+                (band, atom): np.r_[row["total"], row["orbitals"]]
+                for band in bands for atom, row in block_data.get(band, {}).items()
+            }
             index = int(hits[0])
             if index in records:
                 previous = records[index]
@@ -594,10 +583,6 @@ def _read_mulliken(files, kpoints, bands):
                 data[k, ib, ia, :values.size] = values
     return {"mulliken_populations": data, "mulliken_band_ids": np.array(bands),
             "mulliken_atom_ids": np.array(atoms)}
-
-
-def _mulliken_float(value):
-    return float(value.replace("D", "E").replace("d", "e"))
 
 
 def _relative_provenance(files, root):
@@ -726,8 +711,7 @@ def convert_libbse_to_npz(run_dir, output, v_start, c_start, spin="singlet",
         bands = range(v_start, c_start + metadata.nc)
         mulliken = _read_mulliken(mulliken_files, metadata.k_points, bands)
     source_files = (*metadata.source_files, *mulliken_files)
-    if output.resolve() in {path.resolve() for path in source_files}:
-        raise ValueError("The LibBSE archive path overlaps an input file.")
+    ensure_outputs_do_not_overlap_inputs([output], source_files)
     provenance = _relative_provenance(source_files, output.parent)
     arrays = dict(
         coefficients=x, energies_ry=energies, energies_ha=energies / 2,
@@ -741,14 +725,11 @@ def convert_libbse_to_npz(run_dir, output, v_start, c_start, spin="singlet",
         arrays["coefficients_y"] = y
     if selected is not None:
         arrays["state_ids"] = np.asarray(selected, dtype=int)
-    descriptor, name = tempfile.mkstemp(dir=output.parent)
-    staged = Path(name)
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            np.savez(stream, **arrays)
-        staged.replace(output)
-    finally:
-        staged.unlink(missing_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / "excitons.npz"
+        np.savez(staged, **arrays)
+        _publish_files([(staged, output)], force=True)
     return {
         "states": energies.size,
         "dimension": metadata.dimension,

@@ -11,6 +11,7 @@ from .analysis.conditional import (
     resolve_degenerate_states,
     validate_conditional_producer,
 )
+from .results import ensure_outputs_do_not_overlap_inputs
 
 
 def main(argv=None):
@@ -103,12 +104,15 @@ def main(argv=None):
                 warning_options["degeneracy_warning_tol_ev"] = args.degeneracy_tol
             prefix = Path(args.output_prefix).expanduser()
             source = Path(args.source).expanduser().resolve()
-            if source.is_file() and (
-                source == prefix.with_suffix(".npz").resolve()
-                or (isinstance(args.write_cube, str)
-                    and source == Path(args.write_cube).expanduser().resolve())
-            ):
-                raise ValueError("A conditional output overlaps the input NPZ archive.")
+            if source.is_file():
+                outputs = [prefix.with_suffix(".npz")]
+                if not args.legacy_npz_only:
+                    outputs.append(prefix.with_suffix(".json"))
+                if isinstance(args.write_cube, str):
+                    outputs.append(args.write_cube)
+                elif args.write_cube:
+                    outputs.append(prefix.with_suffix(".cube"))
+                ensure_outputs_do_not_overlap_inputs(outputs, [source])
             result = compute_conditional_density(
                 states, args.orbitals, fix_particle=args.fix, position=args.position,
                 atom_index=args.atom, offset=args.offset, geometry=args.geometry,

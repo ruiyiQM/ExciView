@@ -11,7 +11,7 @@ import numpy as np
 from ._constants import BOHR_TO_ANGSTROM
 from .data import KPoint
 from .io.aims_parser import parse_bse_transition_dipoles
-from .io.elsi import read_elsi_state
+from .io.elsi import read_elsi_dimension
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,7 @@ class RunMetadata:
     cell_volume_bohr3: float
     eigenvector_file: Path
     transition_dipole_file: Optional[Path]
+    excitation_energies_eV: Tuple[float, ...] = ()
 
     @property
     def nk(self):
@@ -49,6 +50,12 @@ class RunMetadata:
     @property
     def dimension(self):
         return self.nk * self.nv * self.nc
+
+    @property
+    def source_files(self):
+        files = tuple(self.directory / name for name in ("control.in", "geometry.in", "aims.out"))
+        files += (self.eigenvector_file,)
+        return files if self.transition_dipole_file is None else (*files, self.transition_dipole_file)
 
     @property
     def kpoint_records(self):
@@ -163,21 +170,22 @@ class RunMetadata:
         dimension = nk * len(valence_bands) * len(conduction_bands)
         if output["bse_dimension"] != dimension:
             raise ValueError("BSE dimension does not match k-point and active-space metadata.")
-        if read_elsi_state(eigenvector_file, 0).shape[0] != dimension:
+        if read_elsi_dimension(eigenvector_file) != dimension:
             raise ValueError("ELSI eigenvector dimension does not match aims.out.")
 
+        logged = output["tda_energies"]
+        if len(logged) > dimension or not np.all(np.isfinite(logged)):
+            raise ValueError("Invalid aims.out TDA eigenvalues.")
         transition_dipole_file = directory / "BSE_transition_dipole.dat"
         if transition_dipole_file.is_file():
             energies, _ = parse_bse_transition_dipoles(transition_dipole_file)
             if energies.size != dimension:
                 raise ValueError("Transition-dipole state count does not match BSE dimension.")
-            logged = output["tda_energies"]
-            if len(logged) > energies.size or not np.allclose(
-                logged, energies[:len(logged)], atol=1e-6, rtol=0
-            ):
+            if not np.allclose(logged, energies[:len(logged)], atol=1e-6, rtol=0):
                 raise ValueError("aims.out TDA eigenvalues disagree with BSE_transition_dipole.dat.")
         else:
             transition_dipole_file = None
+            energies = logged
 
         commit = output.get("aims_commit")
         if commit == "GITDIR-NOTFOUND":
@@ -198,6 +206,7 @@ class RunMetadata:
             cell_volume_bohr3=output["cell_volume"],
             eigenvector_file=eigenvector_file,
             transition_dipole_file=transition_dipole_file,
+            excitation_energies_eV=tuple(energies),
         )
 
 

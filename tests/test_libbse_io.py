@@ -29,6 +29,7 @@ from exciview.io.libbse import (
     read_libbse_amplitudes,
 )
 from exciview.main import main
+from exciview.report_cli import main as report_main, write_exciton_report
 from exciview.run import RunMetadata
 
 if __package__:
@@ -87,6 +88,37 @@ class LibBSEIOTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.run = self.root / "run"
+
+    def test_libbse_tda_report_parity_for_directory_and_subset_archive(self):
+        source = Path(__file__).resolve().parents[1] / "examples" / "conditional_density" / "input"
+        archive = self.root / "lithium-fluoride.npz"
+        convert_libbse_to_npz(source, archive, 4, 7, states=[2, 0, 1])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(report_main([
+                str(source), "2", str(self.root / "directory"),
+                "--spin", "singlet", "--v-start", "4", "--c-start", "7", "--retained-mass", "1",
+            ]), 0)
+        original = write_exciton_report(archive, 2, self.root / "archive", 1)
+        document = original["document"]
+        self.assertEqual(document["run"]["producer"], "LibBSE")
+        self.assertEqual(document["run"]["input_sha256"], {
+            archive.name: hashlib.sha256(archive.read_bytes()).hexdigest(),
+        })
+        self.assertEqual(document["state"]["index"], 2)
+        self.assertEqual(document["near_degenerate_states"], [0, 1])
+        self.assertTrue(document["degeneracy_warning"])
+        self.assertFalse(document["subspace_aggregation"])
+        with np.load(original["npz"]) as archived, np.load(self.root / "directory.npz") as direct:
+            for name in ("coefficients_real", "coefficients_imag", "weights", "kpoint_coordinates"):
+                np.testing.assert_array_equal(archived[name], direct[name])
+            np.testing.assert_array_equal(archived["excitation_state_indices"], [2, 0, 1])
+        with self.assertRaisesRegex(ValueError, "overlaps an input"):
+            write_exciton_report(archive, 2, archive, 1, force=True)
+        full = self.root / "full.npz"
+        convert_libbse_to_npz(source, full, 4, 7, bse_mode="full", states=[0])
+        with self.assertRaisesRegex(ValueError, "Full-BSE states are unsupported"):
+            write_exciton_report(full, 0, self.root / "full-report", 1)
+        self.assertFalse((self.root / "full-report.json").exists())
 
     def test_import_uneven_ranks_c_order_and_portable_provenance(self):
         x = np.array([[0.5, 0.5j, -0.5 + 0.5j], [0, 1j, 0]])
