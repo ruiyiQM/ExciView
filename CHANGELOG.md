@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1]
+
+### Fixed
+
+- Allow floating-point roundoff across architectures in the MgO and LiF
+  example JSON regression tests. Keep exact checks for metadata and checksums.
+- Pin Python 3.9 CI to Ubuntu 24.04.
+
 ## [0.3.0]
 
 ### Changed

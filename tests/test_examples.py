@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,33 @@ LIF = ROOT / "examples" / "conditional_density"
 
 
 class ExampleTests(unittest.TestCase):
+    def assert_json_matches(self, actual, expected, path="$"):
+        self.assertIs(type(actual), type(expected), path)
+        if isinstance(expected, dict):
+            self.assertEqual(actual.keys(), expected.keys(), path)
+            for key, value in expected.items():
+                self.assert_json_matches(actual[key], value, f"{path}.{key}")
+        elif isinstance(expected, list):
+            self.assertEqual(len(actual), len(expected), path)
+            for index, value in enumerate(expected):
+                self.assert_json_matches(actual[index], value, f"{path}[{index}]")
+        elif isinstance(expected, float):
+            np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12,
+                                       equal_nan=False, err_msg=path)
+        else:
+            self.assertEqual(actual, expected, path)
+
+    def test_json_comparison_tolerates_roundoff_and_checks_metadata(self):
+        norm = 0.9248263245170716
+        expected = {"orbital_norms": [norm], "states": [0, 1], "checked": True}
+        for rounded in (math.nextafter(norm, -math.inf), 0.9248263245170714):
+            with self.subTest(rounded=rounded):
+                self.assert_json_matches({**expected, "orbital_norms": [rounded]}, expected)
+        for changes in ({"orbital_norms": [norm + 1e-9]}, {"states": [1, 0]},
+                        {"states": [0, True]}, {"states": [0, 1.0]}, {"checked": 1}):
+            with self.subTest(changes=changes), self.assertRaises(AssertionError):
+                self.assert_json_matches({**expected, **changes}, expected)
+
     def test_mgo_examples_match_expected_bundle_contracts(self):
         with tempfile.TemporaryDirectory() as temporary:
             for example, filename in (("mulliken", "mulliken"), ("average_density", "average-density")):
@@ -38,14 +66,12 @@ class ExampleTests(unittest.TestCase):
                     for document, path in ((new, actual), (old, expected)):
                         digest = hashlib.sha256(path.with_suffix(".npz").read_bytes()).hexdigest()
                         self.assertEqual(document["arrays"].pop("sha256"), digest)
+                    self.assert_json_matches(new, old)
                     if example == "average_density":
-                        self.assertEqual(new["integrals"].keys(), old["integrals"].keys())
-                        for particle, integral in old.pop("integrals").items():
+                        for particle, integral in old["integrals"].items():
                             self.assertAlmostEqual(new["integrals"][particle], integral, delta=1e-12)
-                        new.pop("integrals")
                         key = "voxel_volume_angstrom3"
-                        self.assertAlmostEqual(new["grid"].pop(key), old["grid"].pop(key), delta=1e-12)
-                    self.assertEqual(new, old)
+                        self.assertAlmostEqual(new["grid"][key], old["grid"][key], delta=1e-12)
                     with np.load(actual.with_suffix(".npz")) as current, np.load(
                         expected.with_suffix(".npz")
                     ) as reference:
@@ -136,17 +162,9 @@ class ExampleTests(unittest.TestCase):
                 self.assertEqual(manifest["arrays"].pop("sha256"), hashlib.sha256(
                     prefix.with_suffix(".npz").read_bytes()
                 ).hexdigest())
-            for key in ("raw_integral_angstrom_inv3", "parseval_integral_angstrom_inv3",
-                        "normalized_integral", "node_relative_weight",
-                        "parseval_relative_error", "cell_average_integral_angstrom_inv3"):
-                np.testing.assert_allclose(new_json.pop(key), old_json.pop(key), atol=1e-12, rtol=1e-12)
-            new_descriptors, old_descriptors = (doc.pop("descriptors") for doc in (new_json, old_json))
-            centroid_key = "centroid_shift_angstrom"
-            np.testing.assert_allclose(new_descriptors.pop(centroid_key), old_descriptors.pop(centroid_key),
+            self.assert_json_matches(new_json, old_json)
+            np.testing.assert_allclose(centroid, old_json["descriptors"]["centroid_shift_angstrom"],
                                        atol=1e-14, rtol=0)
-            for key, value in old_descriptors.items():
-                np.testing.assert_allclose(new_descriptors[key], value, rtol=1e-12, atol=1e-12)
-            self.assertEqual(new_json, old_json)
             density, header = read_cube_grid_fast(actual.with_suffix(".cube"))
             old_density, old_header = read_cube_grid_fast(expected.with_suffix(".cube"))
             np.testing.assert_allclose(density, old_density, atol=1e-12, rtol=1e-12)
