@@ -16,8 +16,10 @@ from typing import Optional
 
 import numpy as np
 
-from .._constants import RYDBERG_TO_EV
+from .._constants import ELEMENTS as _ELEMENTS, RYDBERG_TO_EV
 from ..data import ExcitonState
+from ..io.abacus import AbacusCubeProvider
+from ..io.abacus_binding import validate_route
 from ..io.cube_tools import (
     BOHR_TO_ANGSTROM,
     _crop_atoms,
@@ -51,13 +53,6 @@ _CUBE_NAME = re.compile(
     r"(?:_spin_(?P<spin>\d+))?(?:_k_point_(?P<k>\d+))?\.cube$"
 )
 _CUBE_SCALE = {"angstrom^-3/2": 1.0, "bohr^-3/2": BOHR_TO_ANGSTROM**-1.5}
-_ELEMENTS = (
-    "X H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn "
-    "Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce "
-    "Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn "
-    "Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl "
-    "Mc Lv Ts Og"
-).split()
 
 
 def _integer_triplet(values, name: str) -> np.ndarray:
@@ -795,7 +790,11 @@ def compute_conditional_density(
     kpoints, indices = canonical_kpoints(producer_points, kmesh)
     # Integer shifts are invisible to the BvK transform but change the cell-periodic orbital.
     native_kpoints = kpoints + np.rint(producer_points - kpoints)
-    if isinstance(orbitals, OrbitalCubeStore):
+    if isinstance(orbitals, AbacusCubeProvider):
+        store = orbitals
+        binding = validate_route(store, exciton, producer_points, input_paths)
+        input_paths.extend(store.used_files)
+    elif isinstance(orbitals, OrbitalCubeStore):
         store = orbitals
     else:
         geometry = geometry or _geometry_for(
@@ -912,6 +911,8 @@ def compute_conditional_density(
         provenance=provenance, orbital_cube_provenance=_cube_provenance(store),
         **_orbital_norm_fields(store, norms, check_orbital_norm),
     )
+    if isinstance(store, AbacusCubeProvider):
+        document.update(orbital_format="abacus", abacus_binding=binding)
     if crop is not None:
         document["effective_crop_cells"] = crop.tolist()
     if cropped is not None:

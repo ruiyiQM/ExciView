@@ -11,6 +11,7 @@ from .analysis.conditional import (
     resolve_degenerate_states,
     validate_conditional_producer,
 )
+from .io.abacus import AbacusCubeProvider
 from .results import ensure_outputs_do_not_overlap_inputs
 
 
@@ -40,6 +41,9 @@ def main(argv=None):
     run = commands.add_parser("run", help="Compute a conditional density for one or more states")
     run.add_argument("--source", required=True, help="Run directory or LibBSE NPZ")
     run.add_argument("--orbitals", required=True)
+    run.add_argument("--orbital-format", choices=("aims", "abacus"), default="aims")
+    run.add_argument("--stru-out")
+    run.add_argument("--binding-manifest")
     run.add_argument("--geometry", help="Override the geometry.in lookup")
     selection = run.add_mutually_exclusive_group(required=True)
     selection.add_argument("--state", type=int, help="Zero-based exciton index")
@@ -56,7 +60,8 @@ def main(argv=None):
     run.add_argument("--v-start", type=int, help="First retained valence band for a LibBSE run")
     run.add_argument("--c-start", type=int, help="First virtual band for a LibBSE run")
     for command in (run, validate):
-        command.add_argument("--cube-unit", choices=("angstrom^-3/2", "bohr^-3/2"), default="angstrom^-3/2")
+        command.add_argument("--cube-unit", choices=("angstrom^-3/2", "bohr^-3/2"),
+                             default="angstrom^-3/2" if command is validate else None)
         command.add_argument("--no-check-orbital-norm", dest="check_orbital_norm", action="store_false")
     run.add_argument("--output-prefix", default="conditional_density")
     run.add_argument("--write-cube", nargs="?", const=True, default=False, metavar="PATH")
@@ -70,7 +75,17 @@ def main(argv=None):
     run.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
 
+    orbitals = getattr(args, "orbitals", None)
     try:
+        if args.command == "run" and args.orbital_format == "abacus":
+            if not args.stru_out or args.geometry or args.allow_unverified_gauge:
+                parser.error("ABACUS requires --stru-out and excludes geometry and gauge overrides.")
+            orbitals = AbacusCubeProvider(
+                orbitals, args.stru_out, binding_manifest=args.binding_manifest,
+                cube_unit=args.cube_unit or "bohr^-3/2",
+            )
+        elif args.command == "run" and (args.stru_out or args.binding_manifest):
+            parser.error("--stru-out and --binding-manifest require --orbital-format abacus.")
         if args.command == "prepare":
             path = prepare_conditional_cube_inputs(
                 args.geometry, args.kmesh, args.nv, args.nc, args.v_start, args.c_start,
@@ -114,9 +129,9 @@ def main(argv=None):
                     outputs.append(prefix.with_suffix(".cube"))
                 ensure_outputs_do_not_overlap_inputs(outputs, [source])
             result = compute_conditional_density(
-                states, args.orbitals, fix_particle=args.fix, position=args.position,
+                states, orbitals, fix_particle=args.fix, position=args.position,
                 atom_index=args.atom, offset=args.offset, geometry=args.geometry,
-                cube_unit=args.cube_unit, output_prefix=prefix, write_cube=args.write_cube,
+                cube_unit=args.cube_unit or "angstrom^-3/2", output_prefix=prefix, write_cube=args.write_cube,
                 cube_output_unit=args.cube_output_unit, crop_cells=args.crop_cells,
                 crop_npz=args.crop_only,
                 save_wavefunction=args.save_wavefunction, legacy_npz_only=args.legacy_npz_only,
