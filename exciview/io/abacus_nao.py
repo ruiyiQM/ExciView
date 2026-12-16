@@ -73,7 +73,6 @@ def harmonics(direction, lmax):
 class Basis:
     element: str
     counts: tuple
-    declared_cutoff: float
     rcut: float
     step: float
     psi: np.ndarray
@@ -124,7 +123,7 @@ def read_orb(path, dr_uniform=.001):
             or not math.isclose(cutoff, (mesh-1)*dr, abs_tol=1e-8)):
         raise ValueError("Invalid orbital grid, cutoff or angular momentum.")
     counts = tuple(field(rf"Number\s+of\s+{s}orbital-->", int) for s in "SPDFG"[:lmax+1])
-    if min(counts) < 0 or not counts[-1] or len(parts)-1 != sum(counts):
+    if min(counts) < 0 or not sum(counts) or len(parts)-1 < sum(counts):
         raise ValueError("Invalid orbital multiplicities.")
     nr = mesh + (mesh % 2 == 0)
     rcut = (nr-1)*dr
@@ -138,13 +137,17 @@ def read_orb(path, dr_uniform=.001):
     psi = np.empty((length, sum(counts)))
     dpsi = np.empty_like(psi)
     seen = set()
+    selected = set()
     for block in parts[1:]:
         words = block.split()
         _, l, z = map(int, words[:3])
-        if (not 0 <= l <= lmax or not 0 <= z < counts[l] or (l, z) in seen
-                or len(words) != mesh+3):
+        if l < 0 or z < 0 or (l, z) in seen or len(words) != mesh+3:
             raise ValueError("Invalid or duplicate radial table.")
         seen.add((l, z))
+        # Reduced bases can retain unused radial tables from the larger basis.
+        if l > lmax or z >= counts[l]:
+            continue
+        selected.add((l, z))
         values = np.zeros(nr)
         values[:mesh] = words[3:]
         norm = np.sqrt(dr/3*(weights @ (r*values)**2))
@@ -152,8 +155,10 @@ def read_orb(path, dr_uniform=.001):
             raise ValueError("Invalid radial norm.")
         col = sum(counts[:l])+z
         psi[:, col], dpsi[:, col] = _spline(values/norm, dr, l % 2, uniform)
+    if len(selected) != sum(counts):
+        raise ValueError("Missing required radial table.")
     psi[uniform >= rcut] = 0
-    return Basis(element, counts, cutoff, rcut, dr_uniform, psi, dpsi)
+    return Basis(element, counts, rcut, dr_uniform, psi, dpsi)
 
 
 def read_stru(path):

@@ -70,16 +70,26 @@ class Restart:
     coefficients: np.ndarray  # AO × band
 
 
-def read_abacus_nao_binary(path):
-    data = Path(path).read_bytes()
-    if len(data) < 36:
-        raise ValueError("Truncated NAO header.")
-    k, *xyz, nb, nao = struct.unpack_from("<i3dii", data)
-    if k < 1 or not 0 < nb <= nao or len(data) != 36 + nb*(20 + 16*nao):
-        raise ValueError(f"Invalid NAO dimensions or byte count in {path}")
+def _check_coefficient_budget(nk, nao, nb):
+    if nk*nao*nb*16 > 128 << 20:
+        raise ValueError("KS coefficient set exceeds memory budget.")
+
+
+def read_abacus_nao_binary(path, *, nk=None):
+    path = Path(path)
+    with path.open("rb") as stream:
+        header = stream.read(36)
+        if len(header) < 36:
+            raise ValueError("Truncated NAO header.")
+        k, *xyz, nb, nao = struct.unpack("<i3dii", header)
+        if nk is not None:
+            _check_coefficient_budget(nk, nao, nb)
+        if k < 1 or not 0 < nb <= nao or path.stat().st_size != 36 + nb*(20 + 16*nao):
+            raise ValueError(f"Invalid NAO dimensions or byte count in {path}")
+        data = stream.read()
     dtype = np.dtype([("band", "<i4"), ("energy", "<f8"), ("weight", "<f8"),
                       ("C", "<c16", (nao,))])
-    rows = np.frombuffer(data, dtype=dtype, offset=36)
+    rows = np.frombuffer(data, dtype=dtype)
     if (not np.array_equal(rows["band"], np.arange(1, nb+1))
             or not all(np.isfinite(rows[name]).all() for name in ("energy", "weight", "C"))):
         raise ValueError(f"Invalid band ID or nonfinite NAO data in {path}")
@@ -665,7 +675,7 @@ def validate_route(store, state, points, inputs):
     return result
 
 
-def _text_restart(path, gamma):
+def _text_restart(path, gamma, nk):
     with path.open() as stream:
         line = stream.readline()
         if line.startswith("# ABACUS version:"):
@@ -690,6 +700,7 @@ def _text_restart(path, gamma):
             line = stream.readline()
         nb = labelled("number of bands", int)
         nao = labelled("number of orbitals", int)
+        _check_coefficient_budget(nk, nao, nb)
         if not 0 < nb <= nao or nb*nao > path.stat().st_size:
             raise ValueError("Invalid restart dimensions.")
         c = np.empty((nao, nb), complex)
@@ -713,13 +724,16 @@ def _text_restart(path, gamma):
 
 
 def _gamma_binary(path):
-    data = path.read_bytes()
-    if len(data) < 8:
-        raise ValueError("Truncated Gamma restart.")
-    nb, nao = struct.unpack_from("<ii", data)
-    if not 0 < nb <= nao or len(data) != 8+nb*(20+8*nao):
-        raise ValueError("Invalid Gamma restart size.")
-    rows = np.frombuffer(data, dtype=[("band", "<i4"), ("data", "<f8", (nao+2,))], offset=8)
+    with path.open("rb") as stream:
+        header = stream.read(8)
+        if len(header) < 8:
+            raise ValueError("Truncated Gamma restart.")
+        nb, nao = struct.unpack("<ii", header)
+        _check_coefficient_budget(1, nao, nb)
+        if not 0 < nb <= nao or path.stat().st_size != 8+nb*(20+8*nao):
+            raise ValueError("Invalid Gamma restart size.")
+        data = stream.read()
+    rows = np.frombuffer(data, dtype=[("band", "<i4"), ("data", "<f8", (nao+2,))])
     values = rows["data"]
     if not np.array_equal(rows["band"], np.arange(1, nb+1)) or not np.isfinite(values).all():
         raise ValueError("Invalid Gamma restart bands.")
@@ -727,8 +741,7 @@ def _gamma_binary(path):
 
 
 def _ks_shards(paths, nk, nao, nb):
-    if nk*nao*nb*16 > 128 << 20:
-        raise ValueError("KS coefficient set exceeds memory budget.")
+    _check_coefficient_budget(nk, nao, nb)
     blocks = np.empty((nk, nao, nb), complex)
     seen = set()
     for path in paths:
@@ -770,9 +783,9 @@ def read_nao_coefficients(root, structure, scale, nao, bands, source):
     blocks = [None]*nk
     for path in paths:
         if text:
-            r = _text_restart(path, gamma)
+            r = _text_restart(path, gamma, nk)
         else:
-            r = _gamma_binary(path) if gamma else read_abacus_nao_binary(path)
+            r = _gamma_binary(path) if gamma else read_abacus_nao_binary(path, nk=nk)
         i = r.k-1
         if (not 0 <= i < nk or (not gamma and path.stem != f"wfk{r.k}_nao")
                 or r.coefficients.shape[0] != nao
@@ -802,10 +815,12 @@ def validate_nao_binding(store, band_out, ks):
         for k, reference in enumerate(_ks_blocks(ks, bands)):
             c = store.coefficients[k]
             if store.source.endswith("txt"):
-                # Native text uses eight digits after the decimal in scientific notation.
-                reference = np.array([float(f"{v:.8e}") for v in reference.view(float).flat]).view(
-                    complex).reshape(c.shape)
-            if not np.allclose(c, reference, rtol=0, atol=1e-12):
+                # Text restarts round each component to %.8e, while KS uses %.15f.
+                matches = (np.allclose(c.real, reference.real, rtol=1.5e-8, atol=1e-12)
+                           and np.allclose(c.imag, reference.imag, rtol=1.5e-8, atol=1e-12))
+            else:
+                matches = np.allclose(c, reference, rtol=0, atol=1e-12)
+            if not matches:
                 raise ValueError("NAO coefficients differ from solver.")
     evidence = dict(grid=list(store.shape), origin_angstrom=store.origin.tolist(),
                     source=store.source, dr_uniform=store.bases[0].step,

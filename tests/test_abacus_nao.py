@@ -14,10 +14,12 @@ import numpy as np
 
 from exciview.analysis import nto
 from exciview.analysis.conditional import compute_conditional_density
+from exciview.analysis.volumetric import sum_abacus_average_density
 from exciview.data import ExcitonState
+from exciview.io.abacus import AbacusCubeProvider
 from exciview.io.abacus_binding import validate_nao_binding
 from exciview.io.abacus_nao import BOHR, NaoProvider, _spline, harmonics, read_orb, read_stru
-from exciview.io.cube_tools import read_cube_grid_fast
+from exciview.io.cube_tools import read_cube_grid_fast, write_bvk_cube
 from exciview.results import sha256_file
 
 
@@ -100,6 +102,26 @@ class RadialAngular(unittest.TestCase):
             np.testing.assert_array_equal(basis.radial(np.array([3.001])), 0)
             for wrong in (ORB.replace("0 1 0", "0 0 1"), ORB.replace("Mesh 6", "Mesh 5"),
                           ORB.replace("Lmax 2", "Lmax 5"), ORB.replace(".8 1", "nan 1")):
+                path.write_text(wrong)
+                with self.assertRaises(ValueError):
+                    read_orb(path)
+
+    def test_reduced_basis_with_unused_tables(self):
+        reduced = ORB.replace("Sorbital--> 2", "Sorbital--> 1").replace("Dorbital--> 1", "Dorbital--> 0")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/"Si.orb"
+            path.write_text(ORB)
+            full = read_orb(path)
+            for lmax in (1, 2):
+                path.write_text(reduced.replace("Lmax 2", f"Lmax {lmax}"))
+                basis = read_orb(path)
+                self.assertEqual(basis.size, 4)
+                np.testing.assert_array_equal(basis.psi, full.psi[:, [0, 2]])
+            for wrong in (reduced.replace("0 1 0", "0 1 1"),  # missing required p
+                          reduced.replace("0 2 0", "0 0 1"),  # duplicate unused s
+                          reduced.replace("orbital--> 1", "orbital--> 0"),
+                          reduced.replace("0 2 0", "0 -1 0"),
+                          reduced.replace("0 2 0", "0 2 -1"), reduced.rstrip()[:-1]):
                 path.write_text(wrong)
                 with self.assertRaises(ValueError):
                     read_orb(path)
@@ -274,7 +296,25 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             validate_nao_binding(store, None, None)
 
+    def test_restart_coefficient_budget(self):
+        self.bands.unlink()
+        for k in range(1, 4):
+            (self.root/f"wfk{k}_nao.dat").write_bytes(struct.pack("<i3dii", k, 0., 0., 0., 2048, 2048))
+            (self.root/f"wfk{k}_nao.txt").write_text(
+                f"{k} (index of k points)\n0 0 0\n2048 (number of bands)\n2048 (number of orbitals)\n")
+        (self.root/"wf_nao.dat").write_bytes(struct.pack("<ii", 3072, 3072))
+        (self.root/"wf_nao.txt").write_text("3072 (number of bands)\n3072 (number of orbitals)\n")
+        for source in ("dat", "txt", "gamma-dat", "gamma-txt"):
+            nk = 1 if source.startswith("gamma") else 3
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "memory budget"):
+                NaoProvider.from_directory(self.root, stru=self.stru, grid=(5, 4, 3),
+                                           mesh=(nk, 1, 1), source=source)
+
     def test_text_and_binary_restarts(self):
+        # The same coefficient rounds up in %.8e and down after a %.15f round trip.
+        self.c[0, 0, 0] = math.nextafter(.1234567855, 1.)
+        self.ks.write_text("".join(f"{k}\n"+"".join(f"{v.real:.15f} {v.imag:.15f}\n" for v in c.flat)
+                                   for k, c in enumerate(self.c, 1)))
         for i, c in enumerate(self.c):
             k = i+1
             p = np.array([i/3, 0, 0]) @ np.linalg.inv(self.cell).T*2
@@ -294,6 +334,9 @@ class ProviderTests(unittest.TestCase):
             store = self.provider(source=source)
             np.testing.assert_allclose(store.coefficients, self.c, atol=1e-9)
             validate_nao_binding(store, self.bands, self.ks)
+            store.coefficients[0, 0, 0] += 1e-8 if source == "txt" else 1e-9
+            with self.assertRaisesRegex(ValueError, "coefficients differ"):
+                validate_nao_binding(store, self.bands, self.ks)
         (self.root/"wfk3_nao.txt").write_text(text+text)
         with self.assertRaises(ValueError):
             self.provider(source="txt")
@@ -332,10 +375,7 @@ class ProviderTests(unittest.TestCase):
                                         write_cube=self.orb, output_prefix=self.root/"test", force=True)
         self.assertEqual(self.orb.read_text(), ORB)
 
-    def test_cli_fields(self):
-        from exciview.conditional_cli import main as conditional
-        from exciview.nto_cli import main as natural
-
+    def write_stru_out(self):
         def rows(array):
             return "".join(" ".join(map(str, row))+"\n" for row in array)
 
@@ -344,6 +384,29 @@ class ProviderTests(unittest.TestCase):
         (self.root/"stru_out").write_text(
             rows(self.cell)+rows(reciprocal)+"1\n"+rows(np.c_[pos, [1]])+"3 1 1\n"
             + rows(np.arange(3)[:, None]*reciprocal[0]/3)+"1\n2\n3\n")
+        return self.root/"stru_out"
+
+    def test_average_density_matches_cubes(self):
+        geometry = self.write_stru_out()
+        nao = self.provider()
+        nao.coefficients /= np.sqrt(nao.orbital_norms([1, 2, 3, 4]))[:, None, :]
+        for k, b in itertools.product(range(1, 4), range(1, 5)):
+            psi = nao.read_orbital(k, b)[0]*BOHR**1.5
+            for part, values in (("re", psi.real), ("im", psi.imag)):
+                write_bvk_cube(self.root/f"wfi{b}s1k{k}{part}.cube", values, nao.origin,
+                               nao.spacing, *nao.atoms, cube_output_unit="angstrom^-3")
+        cube = AbacusCubeProvider(self.root, geometry)
+        reports = [sum_abacus_average_density(self.state, store, output_directory=self.root/name)
+                   for name, store in (("nao", nao), ("cube", cube))]
+        for label in ("hole", "electron"):
+            a, b = (read_cube_grid_fast(report[label]["output"])[0] for report in reports)
+            np.testing.assert_allclose(a, b, rtol=0, atol=1e-13)
+
+    def test_cli_fields(self):
+        from exciview.conditional_cli import main as conditional
+        from exciview.nto_cli import main as natural
+
+        self.write_stru_out()
         np.save(self.root/"s.npy", self.overlaps)
         args = ["run", "--source", str(self.root), "--orbitals", str(self.root), "--state", "0",
                 "--orbital-format", "abacus-nao", "--stru", str(self.stru), "--grid", "5", "4", "3",
