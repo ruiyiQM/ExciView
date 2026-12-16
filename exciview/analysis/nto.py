@@ -95,6 +95,12 @@ def _select(provider, ks, v_start, c_start, nv, nc):
 
 def _densities(provider, k, start, columns):
     """Accumulate a small batch of ket columns with one orbital grid in memory."""
+    if hasattr(provider, "iter_linear_combinations"):
+        densities = np.empty((columns.shape[1], *provider.shape))
+        bands = range(start, start+len(columns))
+        for ids, values in provider.iter_linear_combinations(k+1, bands, columns):
+            densities.reshape(len(densities), -1)[:, ids] = np.abs(values.T)**2
+        return densities
     fields = np.zeros((columns.shape[1], *provider.shape), dtype=np.complex128)
     for band, row in enumerate(columns, start):
         grid, _ = provider.read_orbital(k + 1, band)
@@ -166,6 +172,11 @@ def coherent_marginals(result_or_x, provider, *, v_start, c_start):
                 batch = block[:, i:i+8]
                 if sigma is not None:
                     batch = batch * sigma[k, i:i+8]
-                total += _densities(provider, k, start, batch).sum(axis=0)
+                if hasattr(provider, "iter_linear_combinations"):
+                    bands = range(start, start+len(batch))
+                    for ids, values in provider.iter_linear_combinations(k+1, bands, batch):
+                        total.ravel()[ids] += (np.abs(values)**2).sum(axis=1)
+                else:
+                    total += _densities(provider, k, start, batch).sum(axis=0)
         totals.append(total)
     return tuple(totals)

@@ -197,7 +197,7 @@ def write_bvk_cube(path, density, origin, voxel_vectors, atom_numbers, atom_posi
             or spacing.shape != (3, 3) or numbers.ndim != 1
             or positions.shape != (len(numbers), 3) or numbers.dtype.kind not in "iu"
             or np.any((numbers < 0) | (numbers > 118)) or np.linalg.det(spacing) == 0
-            or not all(np.isfinite(a).all() for a in (density, origin, spacing, positions))):
+            or not all(np.isfinite(a).all() for a in (origin, spacing, positions))):
         raise ValueError("Invalid output Gaussian cube geometry or density.")
     if cube_output_unit not in ("bohr^-3", "angstrom^-3"):
         raise ValueError("Unknown cube output density unit.")
@@ -216,8 +216,7 @@ def write_bvk_cube(path, density, origin, voxel_vectors, atom_numbers, atom_posi
         if periodic:
             numbers, positions = _crop_atoms(crop_origin, cell, mesh, crop, numbers, positions)
         origin = crop_origin
-    if cube_output_unit == "bohr^-3":
-        density = density * BOHR_TO_ANGSTROM**3
+    scale = BOHR_TO_ANGSTROM**3 if cube_output_unit == "bohr^-3" else 1.
 
     def geometry_row(index, coordinates):
         return f"{index} " + " ".join(f"{v:.12e}" for v in coordinates / BOHR_TO_ANGSTROM)
@@ -238,5 +237,7 @@ def write_bvk_cube(path, density, origin, voxel_vectors, atom_numbers, atom_posi
             row_format += " ".join(["%.16e"] * extra) + "\n"
         batch_rows = max(1, 4096 // nz)
         for start in range(0, len(rows), batch_rows):
-            batch = rows[start:start + batch_rows]
+            batch = rows[start:start + batch_rows] * scale
+            if not np.isfinite(batch).all():
+                raise ValueError("Nonfinite output cube density.")
             stream.write((row_format * len(batch)) % tuple(batch.ravel()))

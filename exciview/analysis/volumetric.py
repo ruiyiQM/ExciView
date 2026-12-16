@@ -10,6 +10,7 @@ from exciview._constants import BOHR_TO_ANGSTROM
 from exciview.analysis.conditional import _verified_provenance
 from exciview.analysis.reciprocal import _state_weights, select_probability_mass
 from exciview.io.abacus import AbacusCubeProvider
+from exciview.io.abacus_nao import NaoProvider
 from exciview.io.abacus_binding import validate_route
 from exciview.io.aims_parser import parse_control_for_cubes
 from exciview.io.cube_tools import ASE_AVAILABLE, read_cube_grid, write_bvk_cube, write_cube
@@ -239,8 +240,8 @@ def _average_paths(exciton, output_directory, bundle_prefix, force):
 def sum_abacus_average_density(exciton, provider, *, output_directory=".", bundle_prefix=None,
                                density_unit="bohr^-3", force=False, source_root=None):
     """Average all active native Bloch orbitals on the primitive-cell grid."""
-    if not isinstance(provider, AbacusCubeProvider):
-        raise TypeError("Expected an AbacusCubeProvider.")
+    if not isinstance(provider, (AbacusCubeProvider, NaoProvider)):
+        raise TypeError("Expected an ABACUS orbital provider.")
     if density_unit not in ("bohr^-3", "angstrom^-3"):
         raise ValueError("density_unit must be bohr^-3 or angstrom^-3.")
     weights = _state_weights(exciton, amplitudes=True)
@@ -250,7 +251,7 @@ def sum_abacus_average_density(exciton, provider, *, output_directory=".", bundl
     binding = validate_route(provider, exciton, points, inputs)
     bundle_prefix = bundle_prefix or Path(output_directory)/f"average_density_state_{exciton.id}"
     paths, outputs = _average_paths(exciton, output_directory, bundle_prefix, force)
-    cubes = {path: (k, b) for (k, b, _), (path,) in provider.files.items()
+    cubes = {path: (k, b) for (k, b, _), (path,) in getattr(provider, "files", {}).items()
              if exciton.v_start <= b < exciton.c_start+exciton.nc}
     sources = {*inputs, *exciton.input_paths, *provider.used_files}
     ensure_outputs_do_not_overlap_inputs(outputs, [*sources, *cubes])
@@ -259,13 +260,24 @@ def sum_abacus_average_density(exciton, provider, *, output_directory=".", bundl
     for label, start, marginal in (("hole", exciton.v_start, weights.sum(axis=2)),
                                    ("electron", exciton.c_start, weights.sum(axis=1))):
         total = np.zeros(provider.shape)
-        for k, i in np.ndindex(marginal.shape):
-            band = start+i
-            psi, norm = provider.read_orbital(k+1, band)
-            if not abs(norm-1) <= 1e-3:
-                raise ValueError(f"Invalid orbital norm {norm} at k={k+1}, band={band}.")
-            norms[f"{k+1},{band}"] = norm
-            total += marginal[k, i] * np.abs(psi)**2
+        for k, row in enumerate(marginal, 1):
+            if isinstance(provider, NaoProvider):
+                band_norms = np.zeros(len(row))
+                bands = range(start, start+len(row))
+                for ids, xyz in provider.tiles():
+                    rho = np.abs(provider.evaluate(xyz, k, bands))**2
+                    band_norms += rho.sum(0)*provider.voxel_volume
+                    total.ravel()[ids] += rho @ row
+            else:
+                band_norms = []
+                for band, weight in enumerate(row, start):
+                    psi, norm = provider.read_orbital(k, band)
+                    band_norms.append(norm)
+                    total += weight * np.abs(psi)**2
+            for band, norm in enumerate(band_norms, start):
+                if not abs(norm-1) <= 1e-3:
+                    raise ValueError(f"Invalid orbital norm {norm} at k={k}, band={band}.")
+                norms[f"{k},{band}"] = float(norm)
         mass = float(marginal.sum())
         averages[label] = total / mass
         report[label] = dict(output=paths[label], full_weight=mass, retained_weight=mass,

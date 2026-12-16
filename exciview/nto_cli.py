@@ -9,7 +9,7 @@ import numpy as np
 
 from . import __version__
 from .analysis import nto
-from .conditional_cli import add_producer_options, producer_options
+from .conditional_cli import add_orbital_options, add_producer_options, nao_provider, producer_options
 from .analysis.conditional import (
     OrbitalCubeStore, _geometry_for, _source_kind, _verified_provenance,
     canonical_kpoints, load_conditional_state,
@@ -48,9 +48,13 @@ def _fields(args, state, result, points, prefix, temporary, document, inputs):
     inputs.update(verified)
     canonical_kpoints(points, state.nk_grid)
     meta = state.run_metadata
-    if _source_kind(meta) == "abacus-lr" and args.orbital_format != "abacus":
+    if _source_kind(meta) == "abacus-lr" and args.orbital_format == "aims":
         raise ValueError("ABACUS LR fields require --orbital-format abacus.")
-    if args.orbital_format == "abacus":
+    nao = nao_provider(args)
+    if nao is not None:
+        store = nao
+        document["abacus_binding"] = validate_route(store, state, points, verified)
+    elif args.orbital_format == "abacus":
         if not args.stru_out:
             raise ValueError("ABACUS orbitals require --stru-out.")
         store = AbacusCubeProvider(args.orbitals, args.stru_out,
@@ -67,7 +71,18 @@ def _fields(args, state, result, points, prefix, temporary, document, inputs):
             raise ValueError("A multi-k state requires periodic orbital cubes.")
         if store.geometry.is_file():
             inputs.add(store.geometry)
-    checked = _CheckedOrbitals(store)
+    if nao is None:
+        checked = _CheckedOrbitals(store)
+        document["input_cube_unit"] = store.cube_unit
+    else:
+        checked = store
+        bands = range(state.v_start, state.c_start+state.nc)
+        norms = store.orbital_norms(bands)
+        if not np.max(abs(norms-1)) <= 1e-3:
+            raise ValueError("Invalid NAO orbital norms.")
+        document["normalization_evidence"] = "C†SC" if store.overlap_error is not None else "grid"
+        document["orbital_norms"] = {f"{k},{b}": float(v) for k, row in enumerate(norms, 1)
+                                     for b, v in zip(bands, row)}
     bands = dict(v_start=state.v_start, c_start=state.c_start)
     staged = []
     cubes = []
@@ -88,20 +103,22 @@ def _fields(args, state, result, points, prefix, temporary, document, inputs):
     for k, i, hole, electron in nto.iter_fields(result, checked, pairs=args.pair, **bands):
         stage(f"k{k}.i{i}", (hole, electron))
     inputs.update(store.used_files)
-    document.update(orbital_format=args.orbital_format, input_cube_unit=store.cube_unit,
-                    orbital_norms=checked.norms, cube_density_unit=args.cube_output_unit,
+    if nao is None:
+        document["orbital_norms"] = checked.norms
+    document.update(orbital_format=args.orbital_format, cube_density_unit=args.cube_output_unit,
                     cube_files=cubes, cell_angstrom=store.cell.tolist(),
                     origin_angstrom=store.origin.tolist(), grid_shape=list(map(int, store.shape)))
     ensure_outputs_do_not_overlap_inputs([path for _, path in staged],
-                                        chain.from_iterable(store.files.values()))
+                                        chain.from_iterable(getattr(store, "files", {}).values()))
     return staged
 
 
 def _run(args):
     if not args.orbitals and (args.pair or args.stru_out or args.binding_manifest
-                              or args.cube_unit or args.orbital_format == "abacus"):
+                              or args.cube_unit or args.orbital_format != "aims" or args.stru
+                              or args.grid or args.orb or args.band_out or args.nao_source or args.overlaps):
         raise ValueError("Field options require --orbitals.")
-    if args.orbital_format != "abacus" and (args.stru_out or args.binding_manifest):
+    if args.orbital_format == "aims" and (args.stru_out or args.binding_manifest):
         raise ValueError("--stru-out and --binding-manifest require --orbital-format abacus.")
     state = load_conditional_state(args.source, args.state, orbitals=args.orbitals,
                                    spin=args.spin, bse_mode=args.bse_mode, **producer_options(args),
@@ -152,9 +169,7 @@ def main(argv=None):
     run.add_argument("--c-start", type=int)
     run.add_argument("--source-root", help="Original source root for archived input hashes")
     run.add_argument("--orbitals", help="Native orbital directory for coherent marginal cubes")
-    run.add_argument("--orbital-format", choices=("aims", "abacus"), default="aims")
-    run.add_argument("--stru-out")
-    run.add_argument("--binding-manifest")
+    add_orbital_options(run)
     run.add_argument("--cube-unit", choices=("angstrom^-3/2", "bohr^-3/2"))
     run.add_argument("--cube-output-unit", choices=("angstrom^-3", "bohr^-3"), default="bohr^-3")
     run.add_argument("--pair", nargs=2, type=int, action="append", default=[], metavar=("K", "I"),

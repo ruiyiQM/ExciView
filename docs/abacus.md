@@ -2,9 +2,49 @@
 
 This experimental route accepts scalar insulating runs with `nspin 1`,
 `kpar 1`, `symmetry -1` and an unshifted full Gamma mesh. Use identical
-KPT files for SCF and `get_wf`. Export complex Bloch orbitals as
+KPT files for SCF and `get_wf`. For the cube route export complex Bloch orbitals as
 `wfi<B>s1k<K>re.cube` and `wfi<B>s1k<K>im.cube` in Bohr⁻³ᐟ².
 Band and k IDs start at one. Exciton indices start at zero.
+
+## Direct numerical atomic orbitals
+
+For scalar native TDA, `abacus-nao` evaluates Bloch orbitals directly from
+the solver coefficients and radial tables through g. The conditional and
+NTO commands accept the same orbital options. For example, with a LibBSE
+run using the staged solver inputs below,
+
+```sh
+exciview-conditional run --source run --state 1 --orbital-format abacus-nao \
+  --orbitals solver --stru scf/STRU --grid 54 54 54 --fix hole --atom 1 \
+  --offset 0.25 0 0 --crop-only --crop-cells 1 1 1 --write-cube --output-prefix out/cond
+exciview-nto run --source run --state 1 --orbital-format abacus-nao \
+  --orbitals solver --stru scf/STRU --grid 54 54 54 --pair 0 0 --output-prefix out/nto
+```
+
+Keep `stru_out` and `band_out` with the KS files or supply `--stru-out` and
+`--band-out`. For LR also supply `--ks-dir` as described below. Use the
+matching ionic step, atom order and unwrapped centers. Direct, Cartesian,
+Cartesian_au and Cartesian_angstrom are supported. Orbital paths in
+NUMERICAL_ORBITAL are relative to STRU. Repeat `--orb Si path/Si.orb` for
+species overrides. Menu option 4 of `exciview run --orbital-format abacus-nao`
+computes the diagonal average.
+
+Select `--nao-source ks` for scalar LibRPA KS_eigenvector files or `dat`
+or `txt` for complex wfk*_nao restarts when sources coexist. Real Γ-only
+wf_nao restarts always require `gamma-dat` or `gamma-txt`. Each restart
+must contain one step. Solver-backed fields compare the complex columns
+directly. Supply `--overlaps S.npy` (k, AO, AO) to verify C†SC and avoid
+a separate grid norm pass. The optional NAO binding manifest is an exact
+JSON match to the `grid`, `origin_angstrom`, `dr_uniform`, `source` and
+`sha256` fields in a trusted result's `abacus_binding`. Its file keys are
+absolute paths. Preserve a trusted manifest to detect changed basis files.
+
+Fixed positions are evaluated directly in Å. Off-grid values can differ
+from interpolated cubes. For large BvK volumes, select one state and use
+`--crop-only --crop-cells 1 1 1`. The NPZ and optional cube retain the
+window with full-space normalization. Moments and Parseval checks cover
+the entire BvK volume. The NAO path limits retained conditional arrays to
+64 MiB and one complex BvK plane group to 16 MiB.
 
 ## Native LR-TDDFT and internal BSE
 

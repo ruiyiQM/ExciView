@@ -12,6 +12,7 @@ from .analysis.conditional import (
     validate_conditional_producer,
 )
 from .io.abacus import AbacusCubeProvider
+from .io.abacus_nao import NaoProvider
 from .results import ensure_outputs_do_not_overlap_inputs
 
 
@@ -26,6 +27,36 @@ def add_producer_options(parser):
 def producer_options(args):
     return dict(producer=args.producer, lr_layout=args.lr_layout, lr_step=args.lr_step,
                 ks_dir=args.ks_dir, kmesh=args.kmesh)
+
+
+def add_orbital_options(run):
+    run.add_argument("--orbital-format", choices=("aims", "abacus", "abacus-nao"), default="aims")
+    run.add_argument("--stru-out")
+    run.add_argument("--binding-manifest")
+    run.add_argument("--stru")
+    run.add_argument("--grid", type=int, nargs=3)
+    run.add_argument("--band-out")
+    run.add_argument("--orb", nargs=2, action="append", metavar=("SPECIES", "FILE"))
+    run.add_argument("--nao-source", choices=("ks", "dat", "txt", "gamma-dat", "gamma-txt"))
+    run.add_argument("--overlaps", help="Ordered k-resolved AO overlaps (.npy)")
+
+
+def nao_provider(args):
+    if args.orbital_format != "abacus-nao":
+        if any((args.stru, args.grid, args.band_out, args.orb, args.nao_source, args.overlaps)):
+            raise ValueError("NAO inputs require --orbital-format abacus-nao.")
+        return None
+    if (not args.stru or not args.grid or args.cube_unit or getattr(args, "geometry", None)
+            or getattr(args, "allow_unverified_gauge", False)):
+        raise ValueError("NAOs require --stru and --grid and exclude cube or gauge overrides.")
+    overrides = dict(args.orb or ())
+    if len(overrides) != len(args.orb or ()):
+        raise ValueError("Duplicate --orb species.")
+    return NaoProvider.from_directory(
+        args.orbitals, stru=args.stru, grid=args.grid, stru_out=args.stru_out, band_out=args.band_out,
+        orbitals=overrides, source=args.nao_source, overlaps=args.overlaps, mesh=args.kmesh,
+        binding_manifest=args.binding_manifest,
+    )
 
 
 def main(argv=None):
@@ -55,9 +86,7 @@ def main(argv=None):
     add_producer_options(run)
     run.add_argument("--source", required=True, help="Run directory or LibBSE NPZ")
     run.add_argument("--orbitals", required=True)
-    run.add_argument("--orbital-format", choices=("aims", "abacus"), default="aims")
-    run.add_argument("--stru-out")
-    run.add_argument("--binding-manifest")
+    add_orbital_options(run)
     run.add_argument("--geometry", help="Override the geometry.in lookup")
     selection = run.add_mutually_exclusive_group(required=True)
     selection.add_argument("--state", type=int, help="Zero-based exciton index")
@@ -91,7 +120,10 @@ def main(argv=None):
 
     orbitals = getattr(args, "orbitals", None)
     try:
-        if args.command == "run" and args.orbital_format == "abacus":
+        nao = nao_provider(args) if args.command == "run" else None
+        if nao is not None:
+            orbitals = nao
+        elif args.command == "run" and args.orbital_format == "abacus":
             if not args.stru_out or args.geometry or args.allow_unverified_gauge:
                 parser.error("ABACUS requires --stru-out and excludes geometry and gauge overrides.")
             orbitals = AbacusCubeProvider(

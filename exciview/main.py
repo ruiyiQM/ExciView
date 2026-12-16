@@ -8,6 +8,7 @@ from exciview.analysis import conditional, mulliken, reciprocal, volumetric
 from exciview.conditional_cli import add_producer_options, producer_options
 from exciview.data import ExcitonState
 from exciview.io.abacus import AbacusCubeProvider
+from exciview.io.abacus_nao import NaoProvider
 from exciview.run import RunMetadata
 
 
@@ -72,7 +73,7 @@ def main(argv=None):
     """Collect calculation metadata, load an exciton, and run the selected analysis."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims, LibBSE or ABACUS LR run or LibBSE NPZ")
-    parser.add_argument("--orbital-format", choices=("aims", "abacus"), default="aims",
+    parser.add_argument("--orbital-format", choices=("aims", "abacus", "abacus-nao"), default="aims",
                         help="Producer for Mulliken and average-density analysis")
     add_producer_options(parser)
     parser.add_argument("--spin", choices=("singlet", "triplet"))
@@ -132,13 +133,16 @@ def main(argv=None):
 
     while True:
         print("\n--- Menu ---")
-        abacus = lr or args.orbital_format == "abacus"
+        abacus = lr or args.orbital_format != "aims"
         if not abacus:
             print("1. [Mulliken] Generate Inputs")
         print("2. [Mulliken] Analyze Output")
         if not abacus:
             print("3. [Volumetric] Generate Inputs (Avg)")
-        print("4. [Volumetric] Sum Cubes (Avg)")
+        if args.orbital_format == "abacus-nao":
+            print("4. [Volumetric] Average NAO densities")
+        else:
+            print("4. [Volumetric] Sum Cubes (Avg)")
         print("5. [Reciprocal] Band/BZ Analysis")
         if not abacus:
             print("6. [Conditional] Generate Orbital Cube Inputs")
@@ -160,10 +164,17 @@ def main(argv=None):
                     input("stru_out.txt path: ").strip(), input("band_out path: ").strip(),
                 )
             elif abacus and opt == "4":
-                provider = AbacusCubeProvider(
-                    input("get_wf cube directory: ").strip(), input("stru_out.txt path: ").strip(),
-                    binding_manifest=input("Binding manifest [none]: ").strip() or None,
-                )
+                if args.orbital_format == "abacus-nao":
+                    provider = NaoProvider.from_directory(
+                        input("KS directory: ").strip(), stru=input("STRU path: ").strip(),
+                        grid=list(map(int, input("Grid NX NY NZ: ").split())),
+                        source=input("NAO source [auto]: ").strip() or None,
+                    )
+                else:
+                    provider = AbacusCubeProvider(
+                        input("get_wf cube directory: ").strip(), input("stru_out.txt path: ").strip(),
+                        binding_manifest=input("Binding manifest [none]: ").strip() or None,
+                    )
                 unit = input("Output density unit [bohr^-3]: ").strip() or "bohr^-3"
                 volumetric.sum_abacus_average_density(exciton, provider, density_unit=unit)
             elif opt == "1":

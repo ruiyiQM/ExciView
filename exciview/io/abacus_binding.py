@@ -160,16 +160,36 @@ def validate_k_binding(stru_out, scf_log, get_wf_log, restart_dir, lat0, *,
     return dict(max_fractional_error=max(errors), worst_k=int(np.argmax(errors))+1)
 
 
-def _ks_blocks(path, bands):
-    """v0 text is AO-major. One block per one-based k ordinal."""
-    nk, nb = bands.energies.shape
+def _ks_records(path, nao, nb):
+    """Read one AO-major block at a time, including the physical k ordinal."""
+    if nao*nb > Path(path).stat().st_size:
+        raise ValueError("KS dimensions exceed file size.")
     with Path(path).open() as stream:
-        for k in range(1, nk+1):
-            if int(stream.readline()) != k:
-                raise ValueError(f"Expected KS k ordinal {k}.")
-            pairs = np.array([_finite(stream.readline().split(), 2) for _ in range(nb*bands.nao)])
-            yield (pairs[:, 0] + 1j*pairs[:, 1]).reshape(bands.nao, nb)
-        _end(stream)
+        while header := stream.readline():
+            if not header.strip():
+                _end(stream)
+                break
+            k = int(header)
+            pairs = np.empty((nao*nb, 2))
+            for start in range(0, len(pairs), 4096):
+                block = pairs[start:start+4096]
+                rows = np.asarray([stream.readline().split() for _ in block], float)
+                if rows.shape != block.shape or not np.isfinite(rows).all():
+                    raise ValueError("Invalid KS block.")
+                block[:] = rows
+            yield k, pairs.view(complex).reshape(nao, nb)
+
+
+def _ks_blocks(path, bands):
+    """Require a single file in solver order, including the final EOF check."""
+    nk, nb = bands.energies.shape
+    count = 0
+    for count, (k, c) in enumerate(_ks_records(path, bands.nao, nb), 1):
+        if k != count or k > nk:
+            raise ValueError(f"Expected KS k ordinal {count}.")
+        yield c
+    if count != nk:
+        raise ValueError("Incomplete KS blocks.")
 
 
 def validate_ks_nao_identity(ks, restart_dir, band_out, *, overlaps=None):
@@ -635,9 +655,162 @@ def validate_route(store, state, points, inputs):
     control, band_out, ks = validate_state_binding(
         store.structure, store.geometry, state, points, inputs, store.used_files,
     )
+    if hasattr(store, "coefficients"):
+        return validate_nao_binding(store, band_out, ks)
     lr = getattr(state.run_metadata, "source_kind", None) in ("abacus_lr", "abacus_bse")
     result = validate_binding(store.manifest, store, band_out=band_out, ks=ks, control=control,
                               bands=range(state.v_start, state.c_start+state.nc), lr=lr)
     if lr and "G1" not in result:
         raise ValueError("LR orbital fields require a binding manifest with restart evidence.")
     return result
+
+
+def _text_restart(path, gamma):
+    with path.open() as stream:
+        line = stream.readline()
+        if line.startswith("# ABACUS version:"):
+            if not stream.readline().startswith("# Written at"):
+                raise ValueError("Invalid restart provenance.")
+            line = stream.readline()
+            if re.fullmatch(r"# Ionic_Step [1-9]\d*\s*", line):
+                line = stream.readline()
+
+        def labelled(label, cast=float):
+            nonlocal line
+            value, _, description = line.strip().partition(" ")
+            if description.strip() != f"({label})":
+                raise ValueError(f"Expected {label} in {path}")
+            line = stream.readline()
+            return cast(value)
+
+        k, cart = 1, np.zeros(3)
+        if not gamma:
+            k = labelled("index of k points", int)
+            cart = _finite(line.split(), 3)
+            line = stream.readline()
+        nb = labelled("number of bands", int)
+        nao = labelled("number of orbitals", int)
+        if not 0 < nb <= nao or nb*nao > path.stat().st_size:
+            raise ValueError("Invalid restart dimensions.")
+        c = np.empty((nao, nb), complex)
+        energies, weights = np.empty((2, nb))
+        for b in range(nb):
+            if labelled("band", int) != b+1:
+                raise ValueError("Invalid restart band order.")
+            energies[b] = labelled("Ry")
+            weights[b] = labelled("Occupations")
+            count = nao if gamma else 2*nao
+            words = []
+            while len(words) < count and line.strip():
+                words.extend(line.split())
+                line = stream.readline()
+            values = _finite(words, count)
+            c[:, b] = values if gamma else values.view(complex)
+        if line.strip() or not np.isfinite([energies, weights]).all():
+            raise ValueError("Invalid or appended restart data.")
+        _end(stream)
+        return Restart(k, cart, energies, weights, c)
+
+
+def _gamma_binary(path):
+    data = path.read_bytes()
+    if len(data) < 8:
+        raise ValueError("Truncated Gamma restart.")
+    nb, nao = struct.unpack_from("<ii", data)
+    if not 0 < nb <= nao or len(data) != 8+nb*(20+8*nao):
+        raise ValueError("Invalid Gamma restart size.")
+    rows = np.frombuffer(data, dtype=[("band", "<i4"), ("data", "<f8", (nao+2,))], offset=8)
+    values = rows["data"]
+    if not np.array_equal(rows["band"], np.arange(1, nb+1)) or not np.isfinite(values).all():
+        raise ValueError("Invalid Gamma restart bands.")
+    return Restart(1, np.zeros(3), values[:, 0], values[:, 1], values[:, 2:].T)
+
+
+def _ks_shards(paths, nk, nao, nb):
+    if nk*nao*nb*16 > 128 << 20:
+        raise ValueError("KS coefficient set exceeds memory budget.")
+    blocks = np.empty((nk, nao, nb), complex)
+    seen = set()
+    for path in paths:
+        before = len(seen)
+        for k, c in _ks_records(path, nao, nb):
+            if not 1 <= k <= nk or k in seen:
+                raise ValueError("Duplicate or invalid KS ordinal.")
+            blocks[k-1] = c
+            seen.add(k)
+        if before == len(seen):
+            raise ValueError("Empty KS shard.")
+    if len(seen) != nk:
+        raise ValueError("Incomplete KS blocks.")
+    return blocks
+
+
+def read_nao_coefficients(root, structure, scale, nao, bands, source):
+    nk = len(structure.kpoints)
+    if bands is not None and (bands.nao != nao or len(bands.energies) != nk):
+        raise ValueError("Basis or k mesh differs from band_out.")
+    options = {"ks": sorted(root.glob("KS_eigenvector*.txt"))}
+    for ext in ("dat", "txt"):
+        options[ext] = sorted(root.glob(f"wfk*_nao.{ext}"))
+        options[f"gamma-{ext}"] = list(root.glob(f"wf_nao.{ext}"))
+    choices = [name for name, paths in options.items() if paths]
+    if source is None and len(choices) == 1 and not choices[0].startswith("gamma"):
+        source, = choices
+    if source not in choices:
+        raise ValueError(f"Select a unique coefficient source from {choices}.")
+    paths = options[source]
+    if source == "ks":
+        if bands is None:
+            raise ValueError("LibRPA KS coefficients require band_out.")
+        return _ks_shards(paths, nk, nao, bands.energies.shape[1]), paths, source
+    gamma = source.startswith("gamma")
+    text = source.endswith("txt")
+    if len(paths) != nk or (gamma and nk != 1):
+        raise ValueError("Incomplete restart set.")
+    blocks = [None]*nk
+    for path in paths:
+        if text:
+            r = _text_restart(path, gamma)
+        else:
+            r = _gamma_binary(path) if gamma else read_abacus_nao_binary(path)
+        i = r.k-1
+        if (not 0 <= i < nk or (not gamma and path.stem != f"wfk{r.k}_nao")
+                or r.coefficients.shape[0] != nao
+                or not np.allclose(r.kvec_c @ structure.cell.T / scale, structure.kpoints[i],
+                                   rtol=0, atol=1e-7 if text else 1e-8)):
+            raise ValueError("Wrong restart ordinal, k vector or AO count.")
+        tol = 1e-8 if text else 1e-12
+        if bands is not None and (len(r.weights) != bands.energies.shape[1]
+                or not np.allclose(r.energies_ry/2, bands.energies[i], atol=tol, rtol=tol)
+                or not np.allclose(r.weights*nk, bands.occupations[i], atol=tol, rtol=tol)):
+            raise ValueError("Restart differs from band_out.")
+        blocks[i] = r.coefficients
+    return np.stack(blocks).astype(complex, copy=False), paths, source
+
+
+def validate_nao_binding(store, band_out, ks):
+    """Verify the selected AO frame against solver columns without phase alignment."""
+    if any(sha256_file(p) != digest for p, digest in store.hashes.items()):
+        raise ValueError("NAO source changed after loading.")
+    if band_out is not None:
+        bands = read_band_out(band_out)
+        if store.band_out and sha256_file(store.band_out) != sha256_file(band_out):
+            raise ValueError("NAO band_out differs from solver.")
+        nk, nb = bands.energies.shape
+        if store.coefficients.shape != (nk, bands.nao, nb):
+            raise ValueError("NAO dimensions differ from solver.")
+        for k, reference in enumerate(_ks_blocks(ks, bands)):
+            c = store.coefficients[k]
+            if store.source.endswith("txt"):
+                # Native text uses eight digits after the decimal in scientific notation.
+                reference = np.array([float(f"{v:.8e}") for v in reference.view(float).flat]).view(
+                    complex).reshape(c.shape)
+            if not np.allclose(c, reference, rtol=0, atol=1e-12):
+                raise ValueError("NAO coefficients differ from solver.")
+    evidence = dict(grid=list(store.shape), origin_angstrom=store.origin.tolist(),
+                    source=store.source, dr_uniform=store.bases[0].step,
+                    sha256={str(p): digest for p, digest in store.hashes.items()})
+    if store.manifest:
+        if json.loads(store.manifest.read_text()) != evidence:
+            raise ValueError("Stale NAO binding manifest.")
+    return dict(evidence, solver_frame=ks is not None, overlap_error=store.overlap_error)
