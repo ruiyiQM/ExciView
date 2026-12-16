@@ -70,6 +70,30 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 
 </details>
 
+## Natural transition orbitals
+
+For a scalar TDA state, factor the canonical transition matrix at each k
+point. State, k and pair indices start at zero. Use a FHI-aims run, a
+LibBSE run or a LibBSE NPZ archive.
+
+```sh
+exciview-nto run --source RUN --state 1 --output-prefix out/s1
+exciview-nto run --source RUN --state 1 --orbitals CUBES --pair 0 0 --output-prefix out/fields
+```
+
+The NPZ stores ket coefficients, singular values, weights λ = σ² and
+fractions λ/W. The JSON records W = Σλ, participation W²/Σλ², gauge,
+input hashes and tied pairs as `[k, first, stop]` with exclusive stop. Compare the joint
+subspace within a tie. Zero-weight vectors are undefined. Rotating degenerate
+exciton states can change the NTOs of the selected state.
+
+Weights work with native, `first_k` or unknown gauge. Fields require matching
+native orbitals with norms within 0.001 of unity. With `--orbitals`, both
+`*.coherent.hole.cube` and `*.coherent.electron.cube` include interference
+between bands. Repeat `--pair K I` for unweighted pair densities. Pair
+selection leaves the full marginals unchanged. Cube values default to
+Bohr⁻³. The Python API in `exciview.analysis.nto` returns densities in Å⁻³.
+
 ## Examples
 
 - **[Conditional density](examples/conditional_density/README.md)** — Real ETH Euler rock-salt LiF (`python examples/conditional_density/run.py /tmp/exciview-lif`).

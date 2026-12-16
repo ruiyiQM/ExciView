@@ -93,6 +93,22 @@ norm to be within 1e-3 of unity. Both `avg_hole_state_0.cube` and
 divide by the full retained mass and report zero omitted mass. The JSON
 records the approximation, source hashes and population sums or integrals.
 
+## Coherent marginals and NTO pairs
+
+```sh
+exciview-nto run --source run --state 0 --output-prefix out/s0 \
+  --orbital-format abacus --orbitals OUT.get_wf --stru-out OUT.librpa/stru_out.txt \
+  --binding-manifest binding.json --pair 0 0
+```
+
+The existing `volumetric` average uses the diagonal-band approximation.
+`coherent_marginals` retains the off-diagonal terms of the native ABACUS
+average-density contractions X†X and XX†. For example, each electron term
+is |Σ_c X_kvc ψ_kc|² before summing over k and v. Each folded primitive
+density integrates to W = Σ|X|² for orthonormal orbitals. Divide by the
+number of k points when repeating the density over the Born–von Kármán
+supercell. The same binding checks apply as for conditional density.
+
 ## Binding evidence
 
 Without a manifest, or with only a `type_to_z` map, the result records
