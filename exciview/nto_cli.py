@@ -9,6 +9,7 @@ import numpy as np
 
 from . import __version__
 from .analysis import nto
+from .conditional_cli import add_producer_options, producer_options
 from .analysis.conditional import (
     OrbitalCubeStore, _geometry_for, _source_kind, _verified_provenance,
     canonical_kpoints, load_conditional_state,
@@ -47,6 +48,8 @@ def _fields(args, state, result, points, prefix, temporary, document, inputs):
     inputs.update(verified)
     canonical_kpoints(points, state.nk_grid)
     meta = state.run_metadata
+    if _source_kind(meta) == "abacus-lr" and args.orbital_format != "abacus":
+        raise ValueError("ABACUS LR fields require --orbital-format abacus.")
     if args.orbital_format == "abacus":
         if not args.stru_out:
             raise ValueError("ABACUS orbitals require --stru-out.")
@@ -101,15 +104,14 @@ def _run(args):
     if args.orbital_format != "abacus" and (args.stru_out or args.binding_manifest):
         raise ValueError("--stru-out and --binding-manifest require --orbital-format abacus.")
     state = load_conditional_state(args.source, args.state, orbitals=args.orbitals,
-                                   spin=args.spin, bse_mode=args.bse_mode,
+                                   spin=args.spin, bse_mode=args.bse_mode, **producer_options(args),
                                    v_start=args.v_start, c_start=args.c_start)
     producer = _source_kind(state.run_metadata)
-    if args.producer not in ("auto", producer):
-        raise ValueError(f"Requested producer does not match {producer} source.")
     result = nto.from_state(state)
     points = np.array([state.get_k_coords(k) for k in range(state.nk)])
     if len(set(map(tuple, args.pair))) != len(args.pair):
         raise ValueError("Duplicate --pair.")
+    nto.validate_pairs(result, args.pair)
     arrays = dict(sigma=result.sigma, weights=result.weights, fractions=result.weights/result.norm2,
                   hole=result.hole, electron=result.electron, k_indices=result.k_indices,
                   kpoints=points, norm2=result.norm2, participation=result.participation)
@@ -142,7 +144,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     run = parser.add_subparsers(required=True).add_parser("run", help=__doc__)
     run.add_argument("--source", required=True, help="Run directory or LibBSE NPZ")
-    run.add_argument("--producer", choices=("auto", "fhiaims", "libbse"), default="auto")
+    add_producer_options(run)
     run.add_argument("--state", type=int, required=True, help="Zero-based exciton index")
     run.add_argument("--spin", choices=("singlet", "triplet", "rpa", "ipa"))
     run.add_argument("--bse-mode", choices=("tda", "full"))

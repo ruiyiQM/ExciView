@@ -110,6 +110,15 @@ def _require_native(result):
         raise ValueError("NTO fields require the native orbital gauge.")
 
 
+def validate_pairs(result, pairs):
+    """Validate requested nonzero pairs before any orbital I/O."""
+    nk, r = result.sigma.shape
+    for k, i in pairs:
+        if (any(isinstance(j, bool) or not isinstance(j, (int, np.integer)) for j in (k, i))
+                or not 0 <= k < nk or not 0 <= i < r or not result.weights[k, i]):
+            raise ValueError(f"Invalid or zero-weight NTO pair ({k}, {i}).")
+
+
 def iter_fields(result, provider, *, v_start, c_start, pairs=None):
     """Yield (k, i, |H|², |E|²) in Å⁻³ for zero-based pairs in request order.
 
@@ -117,14 +126,10 @@ def iter_fields(result, provider, *, v_start, c_start, pairs=None):
     ensure that the orbital basis matches the supplied coefficients.
     """
     _require_native(result)
-    nk, r = result.sigma.shape
     if pairs is None:
         pairs = zip(*np.nonzero(result.weights))
     pairs = list(pairs)
-    for k, i in pairs:
-        if (any(isinstance(j, bool) or not isinstance(j, (int, np.integer)) for j in (k, i))
-                or not 0 <= k < nk or not 0 <= i < r or not result.weights[k, i]):
-            raise ValueError(f"Invalid or zero-weight NTO pair ({k}, {i}).")
+    validate_pairs(result, pairs)
     if not pairs:
         return
     _select(provider, dict.fromkeys(k for k, _ in pairs), v_start, c_start,

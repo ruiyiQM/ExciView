@@ -20,6 +20,7 @@ from .._constants import ELEMENTS as _ELEMENTS, RYDBERG_TO_EV
 from ..data import ExcitonState
 from ..io.abacus import AbacusCubeProvider
 from ..io.abacus_binding import validate_route
+from ..io.abacus_lr import AbacusLRMetadata, _native_states, read_abacus_lr_states
 from ..io.cube_tools import (
     BOHR_TO_ANGSTROM,
     _crop_atoms,
@@ -604,6 +605,8 @@ def _cube_provenance(store):
 
 
 def _source_kind(metadata):
+    if isinstance(metadata, AbacusLRMetadata):
+        return "abacus-lr"
     if isinstance(metadata, RunMetadata):
         return "fhiaims"
     return "libbse" if metadata is not None else "in_memory"
@@ -765,6 +768,9 @@ def compute_conditional_density(
         raise ValueError("Crop cell counts cannot exceed the BvK k mesh.")
     shape = (exciton.nk, exciton.nv, exciton.nc)
     mode = exciton.bse_approximation
+    if isinstance(exciton.run_metadata, AbacusLRMetadata):
+        if mode != "tda" or not isinstance(orbitals, AbacusCubeProvider):
+            raise ValueError("ABACUS LR fields require TDA and an ABACUS orbital provider.")
     xs, ys = [], []
     for state in states:
         x = np.asarray(state.canonical_x_coefficients())
@@ -913,6 +919,8 @@ def compute_conditional_density(
     )
     if isinstance(store, AbacusCubeProvider):
         document.update(orbital_format="abacus", abacus_binding=binding)
+        if isinstance(metadata, AbacusLRMetadata):
+            document["run"] = metadata.to_run_summary()
     if crop is not None:
         document["effective_crop_cells"] = crop.tolist()
     if cropped is not None:
@@ -1066,9 +1074,9 @@ def _orbital_directory(directory, explicit, data=None):
     return matches[0]
 
 
-def load_conditional_state(source, state: int, *, orbitals=None, spin=None, bse_mode=None,
-                           v_start: Optional[int] = None,
-                           c_start: Optional[int] = None) -> ExcitonState:
+def _load_legacy_state(source, state: int, *, orbitals=None, spin=None, bse_mode=None,
+                       v_start: Optional[int] = None,
+                       c_start: Optional[int] = None) -> ExcitonState:
     """Load a native FHI-aims run, LibBSE run, or portable LibBSE NPZ."""
     source = Path(source).expanduser().resolve()
     if source.is_file():
@@ -1132,7 +1140,17 @@ def load_conditional_state(source, state: int, *, orbitals=None, spin=None, bse_
     return exciton
 
 
-def load_conditional_states(source, states, **options):
+def is_abacus_lr_source(root):
+    return (root/"INPUT.info").is_file() and any(root.glob("Excitation_*"))
+
+
+def load_conditional_state(source, state: int, **options) -> ExcitonState:
+    """Load a single state with the same producer checks as a subspace."""
+    return load_conditional_states(source, [state], **options)[0]
+
+
+def load_conditional_states(source, states, *, producer="auto", lr_layout=None, lr_step=None,
+                            ks_dir=None, kmesh=None, **options):
     """Load a nonempty sequence of distinct zero-based state indices."""
     if (not isinstance(states, Sequence) or not states or any(
         isinstance(index, bool) or not isinstance(index, (int, np.integer)) or index < 0
@@ -1141,8 +1159,23 @@ def load_conditional_states(source, states, **options):
         raise ValueError("Expected a nonempty sequence of nonnegative integer state indices.")
     if len(set(states)) != len(states):
         raise ValueError("Duplicate state indices in the conditional subspace.")
-    # shortcut: reopen the source per state, batch reads when large selections are needed.
-    return tuple(load_conditional_state(source, index, **options) for index in states)
+    root = Path(source).expanduser().resolve()
+    if producer == "abacus-lr" or is_abacus_lr_source(root):
+        if producer not in ("auto", "abacus-lr"):
+            raise ValueError("Requested producer does not match ABACUS LR.")
+        result = read_abacus_lr_states(root, states, spin=options.get("spin"), mode=options.get("bse_mode"),
+                                       step=lr_step, layout=lr_layout, mesh=kmesh, ks_dir=ks_dir)
+        if any(options.get(name) not in (None, getattr(result[0], name)) for name in ("v_start", "c_start")):
+            raise ValueError("Requested band indices do not match the LR band window.")
+        if ks_dir and result[0].wavefunction_gauge == "first_k" and result[0].bse_approximation == "tda":
+            return _native_states(result, ks_dir)
+        return result
+    if any(value is not None for value in (lr_layout, lr_step, ks_dir, kmesh)):
+        raise ValueError("LR options require an ABACUS LR source.")
+    result = tuple(_load_legacy_state(root, index, **options) for index in states)
+    if producer not in ("auto", _source_kind(result[0].run_metadata)):
+        raise ValueError("Requested producer does not match the source.")
+    return result
 
 
 def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,

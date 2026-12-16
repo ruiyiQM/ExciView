@@ -479,7 +479,7 @@ def _native_control(control):
     return params
 
 
-def validate_binding(manifest, provider, *, bands=None, band_out=None, ks=None, control=None):
+def validate_binding(manifest, provider, *, bands=None, band_out=None, ks=None, control=None, lr=False):
     """Recompute producer evidence. Missing independent evidence never earns a pass."""
     result = dict(status="incomplete", solver_frame="unverified")
     if manifest is None:
@@ -496,14 +496,14 @@ def validate_binding(manifest, provider, *, bands=None, band_out=None, ks=None, 
         raise ValueError("Expected path and hash mappings.")
     files = {role: (path.parent/name).resolve() for role, name in data.get("files", {}).items()}
     provider.used_files.update(files.values())
-    if "control" in files:
+    if not lr and "control" in files:
         if control is not None and sha256_file(control) != sha256_file(files["control"]):
             raise ValueError("Binding manifest references a different libbse.in.")
         control = files["control"]
     if control is not None:
         _native_control(control)
         provider.used_files.add(control)
-    if "echo" in files:
+    if not lr and "echo" in files:
         gauges = re.findall(r"(?im)^\s*wavefunction_gauge:\s*(\S+)", files["echo"].read_text())
         if set(gauges) != {"native"}:
             raise ValueError("Require a captured native LibBSE gauge echo.")
@@ -564,7 +564,9 @@ def validate_binding(manifest, provider, *, bands=None, band_out=None, ks=None, 
         if digests.get(str((path.parent/name).resolve())) != digest:
             raise ValueError(f"ABACUS SHA-256 mismatch for {name}.")
     required = {"scf_kpt", "get_wf_kpt", "scf_input", "get_wf_input", "echo", "overlaps"}
-    if (control is not None and provider.type_to_z and required <= files.keys()
+    if lr:
+        required.remove("echo")
+    if ((lr or control is not None) and provider.type_to_z and required <= files.keys()
             and all(item.get("coverage") for item in faces.values())):
         result["status"] = "producer_verified"
     return result
@@ -580,7 +582,18 @@ def validate_state_binding(s, geometry, state, points, inputs, used_files):
             or state.v_start + state.nv != state.c_start):
         raise ValueError("Require native single-grid TDA with matching ABACUS k order and weights.")
     control = band_out = ks = None
-    if meta is not None:
+    if getattr(meta, "source_kind", None) in ("abacus_lr", "abacus_bse"):
+        if (meta.ks_dir is None or meta.gauge != "native" or meta.mode != "tda"
+                or meta.spin not in ("singlet", "triplet")
+                or (state.v_start, state.c_start, state.nc) != (meta.v_start, meta.c_start, meta.nc)
+                or (meta.source_kind == "abacus_bse" and meta.min_overlap is None)):
+            raise ValueError("Require native LR TDA with verified --ks-dir evidence.")
+        band_out, ks = meta.ks_dir/"band_out", meta.ks_dir/"KS_eigenvector_0.txt"
+        if (sha256_file(geometry) != sha256_file(meta.ks_dir/"stru_out")
+                or sha256_file(ks) != meta.ks_hash):
+            raise ValueError("LR geometry or KS coefficients differ from the bound source.")
+        used_files.update((band_out, ks, meta.ks_dir/"stru_out"))
+    elif meta is not None:
         if getattr(meta, "input_format", None) != "librpa" or meta.bse_channel != "singlet":
             raise ValueError("Require scalar LibRPA singlet data.")
         controls = [p for p in inputs if p.name == "libbse.in"]
@@ -622,5 +635,9 @@ def validate_route(store, state, points, inputs):
     control, band_out, ks = validate_state_binding(
         store.structure, store.geometry, state, points, inputs, store.used_files,
     )
-    return validate_binding(store.manifest, store, band_out=band_out, ks=ks, control=control,
-                            bands=range(state.v_start, state.c_start+state.nc))
+    lr = getattr(state.run_metadata, "source_kind", None) in ("abacus_lr", "abacus_bse")
+    result = validate_binding(store.manifest, store, band_out=band_out, ks=ks, control=control,
+                              bands=range(state.v_start, state.c_start+state.nc), lr=lr)
+    if lr and "G1" not in result:
+        raise ValueError("LR orbital fields require a binding manifest with restart evidence.")
+    return result

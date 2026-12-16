@@ -6,6 +6,57 @@ KPT files for SCF and `get_wf`. Export complex Bloch orbitals as
 `wfi<B>s1k<K>re.cube` and `wfi<B>s1k<K>im.cube` in Bohr⁻³ᐟ².
 Band and k IDs start at one. Exciton indices start at zero.
 
+## Native LR-TDDFT and internal BSE
+
+Point `--producer abacus-lr` at the original completed `OUT.*` directory
+with `out_wfc_lr 1`. Keep its `INPUT.info`, running log, `KPT.info` or
+`kpts_coarse.dat`, energies and every one-based amplitude shard together.
+Select `--spin singlet|triplet`, `--bse-mode tda|full` and `--lr-step N`
+when ambiguous. The unstepped `trans_analysis` table must match the selected
+energies. Missing optics are unavailable. ABACUS `plot_istate` is zero-based
+while the `st<N>` suffix in `exc_cond_*_st<N>` is one-based.
+
+Standalone single-pool solves use the logged process count and the ABACUS
+row-major grid with block size 1. For inherited KS-LR or unknown layouts
+supply `--lr-layout layout.json`, for example
+`{"nprows":2,"npcols":3,"nb":2}` for six world ranks.
+Equal-width shard permutations require independent hashes to detect.
+Use `--kmesh NX NY NZ` to check the complete unshifted mesh.
+
+```python
+from exciview.io.abacus_lr import read_abacus_lr, convert_first_k_to_native
+
+raw = read_abacus_lr("OUT.oracle", 1, spin="singlet", mode="tda")
+native = convert_first_k_to_native(raw, "solver/KS_eigenvector_0.txt")
+```
+
+Internal BSE uses `first_k`. The conversion above returns a separate state.
+Ordinary LR already uses native coefficients. Raw full X and Y are available
+for inspection only. Reciprocal weights and NTO singular values need no KS
+files. For projections and fields, pass `--ks-dir solver` with `stru_out`,
+`band_out` and `KS_eigenvector_0.txt`. This explicitly converts internal
+BSE TDA using the original `rpa_outdir` exports or the job's `inputs.sha256`.
+Ordinary LR requires matching binary NAO restarts in `read_file_dir`
+(or the solve directory for KS-LR). For stepped LR, preserve each matching
+restart and `stru_out` in its own `step<N>/` subdirectory.
+The ordinary LR gauge has synthetic coverage only.
+
+```sh
+exciview OUT.oracle --producer abacus-lr --ks-dir solver
+exciview-conditional run --source OUT.oracle --producer abacus-lr --state 1 \
+  --ks-dir solver --orbital-format abacus --orbitals OUT.get_wf \
+  --stru-out OUT.librpa/stru_out.txt --binding-manifest binding.json \
+  --fix hole --atom 1 --output-prefix out/cond
+exciview-nto run --source OUT.oracle --producer abacus-lr --state 1 \
+  --ks-dir solver --orbital-format abacus --orbitals OUT.get_wf \
+  --stru-out OUT.librpa/stru_out.txt --binding-manifest binding.json \
+  --pair 0 0 --output-prefix out/nto
+```
+
+Use menu 5 for reciprocal statistics, 2 for `pbands1.xml` and 4 for
+diagonal average density. LR cube workflows require the restart and log
+evidence described below. Omit LibBSE control and echo files for LR.
+
 ## Stage a solver view and an analysis view
 
 From the checkout, choose two new directories outside the raw exports.

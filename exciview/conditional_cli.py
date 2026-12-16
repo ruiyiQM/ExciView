@@ -15,6 +15,19 @@ from .io.abacus import AbacusCubeProvider
 from .results import ensure_outputs_do_not_overlap_inputs
 
 
+def add_producer_options(parser):
+    parser.add_argument("--producer", choices=("auto", "fhiaims", "libbse", "abacus-lr"), default="auto")
+    parser.add_argument("--lr-layout", help="Row-major BLACS layout JSON (nprows, npcols, nb)")
+    parser.add_argument("--lr-step", type=int)
+    parser.add_argument("--ks-dir", help="Bind native ABACUS KS data and convert internal BSE TDA")
+    parser.add_argument("--kmesh", nargs=3, type=int, help="Expected ABACUS LR mesh")
+
+
+def producer_options(args):
+    return dict(producer=args.producer, lr_layout=args.lr_layout, lr_step=args.lr_step,
+                ks_dir=args.ks_dir, kmesh=args.kmesh)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -39,6 +52,7 @@ def main(argv=None):
     validate.add_argument("--force", action="store_true")
 
     run = commands.add_parser("run", help="Compute a conditional density for one or more states")
+    add_producer_options(run)
     run.add_argument("--source", required=True, help="Run directory or LibBSE NPZ")
     run.add_argument("--orbitals", required=True)
     run.add_argument("--orbital-format", choices=("aims", "abacus"), default="aims")
@@ -110,7 +124,7 @@ def main(argv=None):
         else:
             states = load_conditional_states(
                 args.source, [args.state] if args.states is None else args.states,
-                orbitals=args.orbitals, spin=args.spin,
+                orbitals=args.orbitals, spin=args.spin, **producer_options(args),
                 bse_mode=args.bse_mode, v_start=args.v_start, c_start=args.c_start,
             )
             warning_options = {}

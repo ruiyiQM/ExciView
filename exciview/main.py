@@ -5,6 +5,7 @@ from pathlib import Path
 
 from exciview import __version__
 from exciview.analysis import conditional, mulliken, reciprocal, volumetric
+from exciview.conditional_cli import add_producer_options, producer_options
 from exciview.data import ExcitonState
 from exciview.io.abacus import AbacusCubeProvider
 from exciview.run import RunMetadata
@@ -70,9 +71,12 @@ def _conditional_density(exciton, source):
 def main(argv=None):
     """Collect calculation metadata, load an exciton, and run the selected analysis."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims/LibBSE run or LibBSE NPZ")
+    parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims, LibBSE or ABACUS LR run or LibBSE NPZ")
     parser.add_argument("--orbital-format", choices=("aims", "abacus"), default="aims",
                         help="Producer for Mulliken and average-density analysis")
+    add_producer_options(parser)
+    parser.add_argument("--spin", choices=("singlet", "triplet"))
+    parser.add_argument("--bse-mode", choices=("tda", "full"))
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
 
@@ -85,9 +89,15 @@ def main(argv=None):
     archive = source.suffix == ".npz" and not source.expanduser().is_dir()
     libbse_run = (source / "libbse.in").is_file()
 
+    lr = args.producer == "abacus-lr" or conditional.is_abacus_lr_source(source)
+    if not lr and any(v is not None for v in (args.lr_layout, args.lr_step, args.ks_dir, args.kmesh,
+                                               args.spin, args.bse_mode)):
+        parser.error("LR options require an ABACUS LR source.")
+    if not lr and args.producer not in ("auto", "libbse" if archive or libbse_run else "fhiaims"):
+        parser.error("Requested producer does not match the source.")
     # Load the selected state once; all menu actions reuse this in-memory object.
     try:
-        if archive or libbse_run:
+        if archive or libbse_run or lr:
             prompt = "State Index (zero-based): "
         else:
             metadata = RunMetadata.from_directory(source, allow_kpoint_reordering=True)
@@ -97,7 +107,12 @@ def main(argv=None):
             s_idx = int(input(prompt))
         except ValueError:
             return print("[Error] State index must be an integer.")
-        if archive:
+        if lr:
+            exciton = conditional.load_conditional_state(
+                source, s_idx, spin=args.spin, bse_mode=args.bse_mode, **producer_options(args),
+            )
+            _print_run_summary(exciton.run_metadata)
+        elif archive:
             exciton = ExcitonState.from_npz(source, s_idx)
             _print_run_summary(exciton.run_metadata)
         elif libbse_run:
@@ -117,7 +132,7 @@ def main(argv=None):
 
     while True:
         print("\n--- Menu ---")
-        abacus = args.orbital_format == "abacus"
+        abacus = lr or args.orbital_format == "abacus"
         if not abacus:
             print("1. [Mulliken] Generate Inputs")
         print("2. [Mulliken] Analyze Output")
