@@ -32,6 +32,7 @@ def _end(stream):
 class Bands:
     occupations: np.ndarray
     energies: np.ndarray  # Ha
+    energies_ev: np.ndarray
     nao: int
     h: int
 
@@ -43,7 +44,7 @@ def read_band_out(path):
         if spin != 1 or nk < 1 or not 0 < nb <= nao or nk*nb > Path(path).stat().st_size:
             raise ValueError("Invalid scalar band_out dimensions.")
         _finite(stream.readline().split(), 1)
-        occ, energies = np.empty((2, nk, nb))
+        occ, energies, energies_ev = np.empty((3, nk, nb))
         for k in range(nk):
             if list(map(int, stream.readline().split())) != [k+1, 1]:
                 raise ValueError("Unexpected band_out k/spin order.")
@@ -51,13 +52,13 @@ def read_band_out(path):
                 row = stream.readline().split()
                 if len(row) != 4 or int(row[0]) != b+1:
                     raise ValueError("Invalid band_out state order.")
-                occ[k, b], energies[k, b], _ = _finite(row[1:], 3)
+                occ[k, b], energies[k, b], energies_ev[k, b] = _finite(row[1:], 3)
         _end(stream)
     h = int(np.sum(occ[0] > 1))
     if (not 0 < h < nb or not np.allclose(occ, 2*(np.arange(nb) < h), atol=1e-6, rtol=0)
             or energies[:, :h].max() >= energies[:, h:].min()):
         raise ValueError("Expected a common insulating band_out edge.")
-    return Bands(occ, energies, nao, h)
+    return Bands(occ, energies, energies_ev, nao, h)
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,7 @@ def _restarts(directory, nk):
 
 
 def _scalar_settings(text):
-    pattern = r"(?im)^\s*(nspin|kpar|lspinorb|noncolin|soc)(?:[ \t]*[:=][ \t]*|[ \t]+)(\S+)"
+    pattern = r"(?im)^\s*(nspin|kpar|lspinorb|noncolin)(?:[ \t]*[:=][ \t]*|[ \t]+)(\S+)"
     for key, value in re.findall(pattern, text):
         allowed = ("1",) if key.lower() in ("nspin", "kpar") else ("0", "false", "f", ".false.")
         if value.lower() not in allowed:
@@ -144,9 +145,6 @@ def validate_k_binding(stru_out, scf_log, get_wf_log, restart_dir, lat0, *,
                        scf_input=None, get_wf_input=None):
     """G0. Compare physical representatives before reducing to FFT slots."""
     s = read_stru_out(stru_out)
-    slots = np.rint(s.kpoints*s.mesh).astype(int) % s.mesh
-    if not np.array_equal(np.ravel_multi_index(slots.T, s.mesh, order="F"), np.arange(len(slots))):
-        raise ValueError("Unexpected ABACUS uniform mesh order.")
     scf = _log_table(scf_log, s.kpoints, scf_input)
     replay = _log_table(get_wf_log, s.kpoints, get_wf_input)
     if not np.array_equal(scf, replay):
@@ -285,14 +283,15 @@ def validate_energy_qp_strict(path, band_out, kpoints, *, nocc, nvirt, ncore=0,
     nk, nb = bands.energies.shape
     points = np.asarray(kpoints)
     first, virtual = bands.h-nocc+1, bands.h+1
-    stop = bands.h+nvirt if nstates is None else ncore+nstates
+    stop = nb if nstates is None else ncore+nstates
     if (points.shape != (nk, 3) or min(nocc, nvirt) < 1 or not 0 <= ncore < first
             or not virtual+nvirt-1 <= stop <= nb or v_start not in (None, first)
             or c_start not in (None, virtual)):
         raise ValueError("Incompatible QP or active window.")
     seen = set()
     k = None
-    b = stop
+    b = ncore
+    ends = set()
     for number, line in enumerate(path.read_text().splitlines(), 1):
         words = line.split()
         if not words or re.fullmatch("-{3,}", line.strip()):
@@ -303,7 +302,9 @@ def validate_energy_qp_strict(path, band_out, kpoints, *, nocc, nvirt, ncore=0,
         if match:
             delta = points - _finite(match[2].split(), 3)
             hits = np.flatnonzero(np.max(abs(delta - np.rint(delta)), axis=1) <= 5.1e-5)
-            if b != stop or int(match[1]) != len(seen)+1 or len(hits) != 1 or hits[0] in seen:
+            if k is not None:
+                ends.add(b)
+            if int(match[1]) != len(seen)+1 or len(hits) != 1 or hits[0] in seen:
                 raise ValueError(f"Invalid K_point or incomplete QP window at line {number}.")
             k, b = hits[0], ncore
             seen.add(k)
@@ -315,7 +316,9 @@ def validate_energy_qp_strict(path, band_out, kpoints, *, nocc, nvirt, ncore=0,
                 or not math.isclose(ks, bands.energies[k, b], rel_tol=1e-10, abs_tol=1e-12)):
             raise ValueError(f"QP and band_out disagree at k={k+1}, state={b+1}.")
         b += 1
-    if b != stop or len(seen) != nk:
+    ends.add(b)
+    if (len(ends) != 1 or len(seen) != nk or b < bands.h+nvirt
+            or (nstates is not None and b != stop)):
         raise ValueError("Incomplete energy_qp.")
     return dict(h=bands.h, v_start=first, c_start=virtual)
 
@@ -467,6 +470,8 @@ def stage_abacus_librpa_v0(scf, librpa, solver, analysis):
 def _native_control(control):
     params = _read_parameters(control)
     _scalar_settings(control.read_text())
+    if params.get("soc", "0").lower() not in ("0", "false", "f", ".false."):
+        raise ValueError("Unsupported SOC in LibBSE control.")
     if (params.get("wavefunction_gauge") != "native" or params.get("bse_use_fine_kgrid") != "0"
             or params.get("bse_tda") != "tda" or params.get("bse_spin_types") != "singlet"
             or params.get("input_format") != "librpa"):
@@ -565,19 +570,18 @@ def validate_binding(manifest, provider, *, bands=None, band_out=None, ks=None, 
     return result
 
 
-def validate_route(store, state, points, inputs):
-    """Apply Stage 1 restrictions before the common conditional contraction."""
+def validate_state_binding(s, geometry, state, points, inputs, used_files):
+    """Bind an ordered scalar ABACUS mesh and active bands to a native BSE run."""
     meta = state.run_metadata
-    s = store.structure
     if (state.wavefunction_gauge != "native" or state.bse_approximation != "tda"
-            or tuple(state.nk_grid) != s.mesh or not np.allclose(points, s.kpoints, rtol=0, atol=1e-8)
+            or state.v_start < 1 or tuple(state.nk_grid) != s.mesh
+            or not np.allclose(points, s.kpoints, rtol=0, atol=1e-8)
             or any(abs(p.weight-1/state.nk) > 1e-10 for p in state.k_points or ())
             or state.v_start + state.nv != state.c_start):
         raise ValueError("Require native single-grid TDA with matching ABACUS k order and weights.")
     control = band_out = ks = None
     if meta is not None:
-        if (getattr(meta, "input_format", None) != "librpa" or meta.bse_channel != "singlet"
-                or getattr(meta, "n_spin", 1) != 1 or getattr(meta, "soc", False)):
+        if getattr(meta, "input_format", None) != "librpa" or meta.bse_channel != "singlet":
             raise ValueError("Require scalar LibRPA singlet data.")
         controls = [p for p in inputs if p.name == "libbse.in"]
         if len(controls) != 1:
@@ -592,23 +596,31 @@ def validate_route(store, state, points, inputs):
         if (bands.energies.shape[0] != state.nk or bands.h+1 != state.c_start
                 or bands.h+state.nc > bands.energies.shape[1]):
             raise ValueError("Inconsistent active ABACUS bands.")
-        store.used_files.update((control, band_out, ks))
+        used_files.update((control, band_out, ks))
         qp = _energy_qp_path(control.parent, directory, params)
         marker = directory/"abacus_stage.json"
         if marker.is_file():
             aliases = json.loads(marker.read_text())["aliases"]
             structure = [item for name, item in aliases.items() if Path(name).name == "stru_out"]
-            if len(structure) != 1 or structure[0]["sha256"] != sha256_file(store.geometry):
+            if len(structure) != 1 or structure[0]["sha256"] != sha256_file(geometry):
                 raise ValueError("Staged stru_out differs from the supplied structure.")
             for path in (band_out, ks, directory/"bz_sampling_out"):
                 entries = [item for name, item in aliases.items() if Path(name).name == path.name]
                 if not entries or any(item["sha256"] != sha256_file(path) for item in entries):
                     raise ValueError(f"Staged analysis file changed: {path}")
-            store.used_files.add(marker)
+            used_files.add(marker)
         if qp is not None:
             validate_energy_qp_strict(qp, band_out, points, nocc=state.nv, nvirt=state.nc,
                                       v_start=state.v_start, c_start=state.c_start,
                                       newer_than=marker if marker.is_file() else None)
-            store.used_files.add(qp)
+            used_files.add(qp)
+    return control, band_out, ks
+
+
+def validate_route(store, state, points, inputs):
+    """Apply Stage 1 restrictions before contracting complex orbitals."""
+    control, band_out, ks = validate_state_binding(
+        store.structure, store.geometry, state, points, inputs, store.used_files,
+    )
     return validate_binding(store.manifest, store, band_out=band_out, ks=ks, control=control,
                             bands=range(state.v_start, state.c_start+state.nc))

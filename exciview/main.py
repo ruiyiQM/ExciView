@@ -6,6 +6,7 @@ from pathlib import Path
 from exciview import __version__
 from exciview.analysis import conditional, mulliken, reciprocal, volumetric
 from exciview.data import ExcitonState
+from exciview.io.abacus import AbacusCubeProvider
 from exciview.run import RunMetadata
 
 
@@ -70,6 +71,8 @@ def main(argv=None):
     """Collect calculation metadata, load an exciton, and run the selected analysis."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims/LibBSE run or LibBSE NPZ")
+    parser.add_argument("--orbital-format", choices=("aims", "abacus"), default="aims",
+                        help="Producer for Mulliken and average-density analysis")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
 
@@ -114,13 +117,17 @@ def main(argv=None):
 
     while True:
         print("\n--- Menu ---")
-        print("1. [Mulliken] Generate Inputs")
+        abacus = args.orbital_format == "abacus"
+        if not abacus:
+            print("1. [Mulliken] Generate Inputs")
         print("2. [Mulliken] Analyze Output")
-        print("3. [Volumetric] Generate Inputs (Avg)")
+        if not abacus:
+            print("3. [Volumetric] Generate Inputs (Avg)")
         print("4. [Volumetric] Sum Cubes (Avg)")
         print("5. [Reciprocal] Band/BZ Analysis")
-        print("6. [Conditional] Generate Orbital Cube Inputs")
-        print("7. [Conditional] Calculate Conditional Density")
+        if not abacus:
+            print("6. [Conditional] Generate Orbital Cube Inputs")
+            print("7. [Conditional] Calculate Conditional Density")
         print("0. Exit")
         
         opt = input("Select: ").strip()
@@ -130,7 +137,21 @@ def main(argv=None):
         try:
             if opt in {"1", "2", "3", "4", "5"}:
                 exciton.require_tda()
-            if opt == "1":
+            if abacus and opt in {"1", "3", "6", "7"}:
+                raise ValueError("Use the ABACUS SCF/get_wf workflow and exciview-conditional.")
+            if abacus and opt == "2":
+                mulliken.analyze_abacus_mulliken(
+                    exciton, input("pbands1.xml path: ").strip(),
+                    input("stru_out.txt path: ").strip(), input("band_out path: ").strip(),
+                )
+            elif abacus and opt == "4":
+                provider = AbacusCubeProvider(
+                    input("get_wf cube directory: ").strip(), input("stru_out.txt path: ").strip(),
+                    binding_manifest=input("Binding manifest [none]: ").strip() or None,
+                )
+                unit = input("Output density unit [bohr^-3]: ").strip() or "bohr^-3"
+                volumetric.sum_abacus_average_density(exciton, provider, density_unit=unit)
+            elif opt == "1":
                 retained = float(input("Retained probability mass %: ")) / 100
                 mulliken.generate_mulliken_inputs(exciton, retained)
             elif opt == "2":

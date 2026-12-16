@@ -184,7 +184,7 @@ def _crop_atoms(origin, prim_cell, mesh, crop, numbers, positions):
 
 def write_bvk_cube(path, density, origin, voxel_vectors, atom_numbers, atom_positions, *,
                    cube_output_unit="bohr^-3", crop_cells=None, kmesh=(1, 1, 1),
-                   fixed_position=None, periodic=True):
+                   fixed_position=None, periodic=True, comment="ExciView conditional density"):
     """Write Å⁻³ density with Bohr geometry and optional whole-cell periodic cropping.
 
     Atoms are supplied for the full output box. Cropping preserves density values
@@ -223,7 +223,7 @@ def write_bvk_cube(path, density, origin, voxel_vectors, atom_numbers, atom_posi
         return f"{index} " + " ".join(f"{v:.12e}" for v in coordinates / BOHR_TO_ANGSTROM)
 
     with Path(path).open("w") as stream:
-        stream.write(f"ExciView conditional density\ndensity_unit={cube_output_unit}\n")
+        stream.write(f"{comment}\ndensity_unit={cube_output_unit}\n")
         stream.write(geometry_row(len(numbers), origin) + "\n")
         for count, vector in zip(density.shape, spacing):
             stream.write(geometry_row(count, vector) + "\n")

@@ -3,9 +3,9 @@
 import numpy as np
 
 
-def _state_weights(exciton):
+def _state_weights(exciton, *, amplitudes=False):
     exciton.require_tda()
-    weights = np.asarray(exciton.weights)
+    weights = np.abs(exciton.coefficients)**2 if amplitudes else np.asarray(exciton.weights)
     expected = (exciton.nk, exciton.nv, exciton.nc)
     if (
         weights.shape != expected

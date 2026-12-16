@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +20,6 @@ class Structure:
     positions: np.ndarray
     types: np.ndarray
     mesh: tuple
-    k_cart: np.ndarray
     kpoints: np.ndarray  # fractional, without folding
 
 
@@ -56,9 +56,73 @@ def read_stru_out(path):
     points = cart @ cell.T / (2*np.pi)
     slots = np.rint(points * mesh).astype(int)
     if (not np.allclose(points, slots / mesh, atol=1e-8, rtol=0)
-            or len(np.unique(slots % mesh, axis=0)) != nk):
-        raise ValueError("Shifted, duplicate or incomplete ABACUS k mesh.")
-    return Structure(cell, reciprocal, atoms[:, :3], types, mesh, cart, slots / mesh)
+            or not np.array_equal(np.ravel_multi_index((slots % mesh).T, mesh, order="F"),
+                                  np.arange(nk))):
+        raise ValueError("Shifted, duplicate, incomplete or reordered ABACUS k mesh.")
+    return Structure(cell, reciprocal, atoms[:, :3], types, mesh, slots / mesh)
+
+
+def _pband_matrix(node, shape):
+    rows = [line.split() for line in (node.text or "").splitlines() if line.strip()]
+    matrix = np.asarray(rows, dtype=float)
+    if len(node) or matrix.shape != shape or not np.isfinite(matrix).all():
+        raise ValueError(f"Expected a finite {shape} matrix in <{node.tag}>.")
+    return matrix
+
+
+def read_pbands(path, structure, bands):
+    """Bind scalar pband rows to read_stru_out and read_band_out records.
+
+    Return the printed eV matrix and signed (k, band) populations grouped
+    by one-based atom, species label and angular momentum.
+    """
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as error:
+        raise ValueError(f"Malformed projected-band XML in {path}.") from error
+    tags = [node.tag for node in root]
+    if (root.tag != "pband" or tags[:3] != ["nspin", "norbitals", "band_structure"]
+            or any(tag != "orbital" for tag in tags[3:])):
+        raise ValueError("Invalid pband layout.")
+    if len(root[0]) or (root[0].text or "").strip() != "1":
+        raise ValueError("ABACUS projections require nspin=1.")
+    if len(root[1]) or int(root[1].text or "") != bands.nao or len(root)-3 != bands.nao:
+        raise ValueError("Inconsistent norbitals and band_out AO count.")
+    node = root[2]
+    shape = (int(node.get("nkpoints", "")), int(node.get("nbands", "")))
+    if (shape != bands.energies.shape or shape[0] != len(structure.kpoints)
+            or node.get("units") != "eV"):
+        raise ValueError("Inconsistent projected-band dimensions or units.")
+    energies = _pband_matrix(node, shape)
+    # Both ABACUS writer branches use defaultfloat (six significant digits).
+    # Above 10 eV allow the actual printed rounding, not a loose relative error.
+    reference = bands.energies_ev
+    rounded = np.array([float(f"{e:.6g}") for e in reference.flat]).reshape(shape)
+    if np.any((abs(energies-reference) > 1e-5) & (energies != rounded)):
+        raise ValueError("Projected-band energies disagree with band_out in eV.")
+
+    groups, species_by_type, seen = {}, {}, set()
+    for index, orbital in enumerate(root[3:], 1):
+        atom, l, m, z = (int(orbital.get(key, "")) for key in ("atom_index", "l", "m", "z"))
+        species = orbital.get("species", "").strip()
+        if (int(orbital.get("index", "")) != index or not 1 <= atom <= len(structure.types)
+                or not species or not 0 <= l < bands.nao or not 0 <= m <= 2*l or z < 1
+                or (atom, l, m, z) in seen or len(orbital) != 1 or orbital[0].tag != "data"):
+            raise ValueError(f"Invalid or duplicate projected orbital {index}.")
+        seen.add((atom, l, m, z))
+        if species_by_type.setdefault(structure.types[atom-1], species) != species:
+            raise ValueError(f"Inconsistent species for atom {atom}.")
+        key = atom, species, l
+        weights = _pband_matrix(orbital[0], shape)
+        if key in groups:
+            groups[key] += weights
+        else:
+            groups[key] = weights
+    if len({atom for atom, _, _ in groups}) != len(structure.types):
+        raise ValueError("Missing projected atom.")
+    if not np.allclose(sum(groups.values()), 1., rtol=0, atol=1e-5):
+        raise ValueError("Projected Mulliken populations do not sum to one.")
+    return energies, groups
 
 
 class AbacusCubeProvider:

@@ -1,4 +1,4 @@
-# ABACUS v0 conditional densities
+# ABACUS v0 exciton analysis
 
 This experimental route accepts scalar insulating runs with `nspin 1`,
 `kpar 1`, `symmetry -1` and an unshifted full Gamma mesh. Use identical
@@ -34,8 +34,10 @@ validate_energy_qp_strict(
 )
 ```
 
-The default window runs from `ncore + 1` through the last active virtual
-band. Supply `nstates` for a different requested QP count. Retain the original
+Each QP block must start at `ncore + 1` (default 1), cover the active bands
+and end at the same state. Extra virtual bands through the last KS band are
+allowed and checked against `band_out`. Supply `nstates` to require an exact
+count. Retain the original
 LibBSE settings and parameter echo. For analysis, use a copy of `libbse.in`
 pointing `input_dir` at the analysis view, `qp_data` at the checked
 `energy_qp` and `output_dir` at the actual eigenpair files. Record these path
@@ -47,6 +49,49 @@ python -m exciview.conditional_cli run --source run --state 0 \
   --orbital-format abacus --orbitals OUT.get_wf --stru-out OUT.librpa/stru_out.txt \
   --binding-manifest binding.json --fix hole --atom 1 --output-prefix state0
 ```
+
+## Mulliken populations and average densities
+
+Set `out_proj_band 1` during the LCAO SCF calculation. For the subsequent
+`get_wf` calculation set **`out_proj_band 0`** and enable `out_wfc_re_im`
+for every active valence and conduction band at every k-point. Keep both
+components of each complex orbital. The average and conditional analyses
+use the same cubes. No `get_pchg` calculation or FHI-aims snippet is needed.
+
+Run `exciview run --orbital-format abacus` with the LibBSE directory above.
+Select the state, then choose option 2 for Mulliken populations or option 4
+for average densities. The default format remains `aims`. The equivalent
+Python calls for state zero are
+
+```python
+from exciview.analysis.conditional import load_conditional_state
+from exciview.analysis.mulliken import analyze_abacus_mulliken
+from exciview.analysis.volumetric import sum_abacus_average_density
+from exciview.io.abacus import AbacusCubeProvider
+
+state = load_conditional_state("run", 0)
+stru = "OUT.librpa/stru_out.txt"
+analyze_abacus_mulliken(state, "OUT.scf/pbands1.xml", stru, "analysis/band_out")
+provider = AbacusCubeProvider("OUT.get_wf", stru, binding_manifest="binding.json")
+sum_abacus_average_density(state, provider, density_unit="bohr^-3")
+```
+
+Pair the XML with `stru_out.txt` and `band_out` from the same SCF. The XML
+omits k coordinates. ExciView checks the ordered fractional mesh against
+LibBSE and compares all XML energies with the eV column of `band_out` within
+1e-5 eV or the writer's six-significant-digit rounding. Equal spectra cannot
+distinguish swapped rows. Signed AO populations must sum to one within 1e-5
+per band and k-point. In `mulliken_state_0.npz` rows follow `atom_ids` and
+columns start at l=0. The JSON lists species in row order. The text summary
+is `exciton_analysis_state_0.dat`.
+
+The average uses primitive-cell |ψ|² and requires each discrete orbital
+norm to be within 1e-3 of unity. Both `avg_hole_state_0.cube` and
+`avg_elec_state_0.cube` use Bohr geometry. Their density values and the
+`average_density_state_0.npz` arrays use the selected `bohr^-3` or
+`angstrom^-3` unit. Both analyses weight the diagonal bands by |X|²,
+divide by the full retained mass and report zero omitted mass. The JSON
+records the approximation, source hashes and population sums or integrals.
 
 ## Binding evidence
 
@@ -87,7 +132,9 @@ KS coefficients directly and checks the AO metric. G2 checks the orbital Gram
 matrix, half-voxel Bloch seams and supplied points. Failed checks raise errors.
 Missing independent points leave the status incomplete. A `producer_verified`
 result covers producer evidence only. The internal LibBSE frame remains
-unverified. Gamma-only data cannot establish the Bloch sign.
+unverified. TRIM-only meshes such as Γ-only or Γ-centred 2×2×2 cannot
+establish the Bloch phase sign because the two translation phases coincide.
+Use a mesh containing a non-TRIM point such as (1/3, 0, 0) for sign evidence.
 
 The interpolator retains the printed k representative, including 2/3 or
 −1/3. Their cell-periodic parts differ by one oscillation per cell, so
