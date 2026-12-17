@@ -809,6 +809,7 @@ def write_landing_page(out_dir: Path) -> None:
         <a href="#modules">02 MODULES</a>
         <a href="#quickstart">03 CLI</a>
         <a href="#references">04 METHOD</a>
+        <a href="https://github.com/ruiyiQM/ExciView/blob/main/docs/README.md">DOCS &#8599;</a>
         <strong style="color:var(--cobalt)">v0.4.0</strong>
         <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color theme">&#9728; / &#9790;</button>
       </div>
@@ -825,8 +826,8 @@ def write_landing_page(out_dir: Path) -> None:
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/ruiyiQM/ExciView">GitHub Repository &#8599;</a>
+          <a class="btn btn-ghost" href="https://github.com/ruiyiQM/ExciView/blob/main/docs/README.md">User Manual</a>
           <a class="btn btn-ghost" href="https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis">LibBSE Workflow</a>
-          <a class="btn btn-ghost" href="https://github.com/ruiyiQM/ExciView/blob/main/docs/data-contract.md">Data Contract</a>
         </div>
         <div class="cli-bar">
           <span class="prompt">$</span>
@@ -968,6 +969,8 @@ def write_landing_page(out_dir: Path) -> None:
       <span>ExciView &middot; BSD-3-Clause &middot; Developed by Ruiyi Zhou</span>
       <span>
         <a href="https://github.com/ruiyiQM/ExciView">GitHub</a> &middot;
+        <a href="https://github.com/ruiyiQM/ExciView/blob/main/docs/README.md">Manual</a> &middot;
+        <a href="https://github.com/ruiyiQM/ExciView/blob/main/docs/data-contract.md">Data Contract</a> &middot;
         <a href="https://github.com/HGAQ/LibBSE">HGAQ/LibBSE</a> &middot;
         <a href="https://ruiyiqm.github.io/software/">ruiyiqm.github.io</a>
       </span>

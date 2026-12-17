@@ -9,7 +9,7 @@
 [![Python >=3.9](https://img.shields.io/badge/python-%E2%89%A53.9-52525b?style=flat-square)](pyproject.toml)
 [![BSD-3-Clause license](https://img.shields.io/badge/license-BSD--3--Clause-52525b?style=flat-square)](LICENSE)
 
-[Showcase](https://ruiyiqm.github.io/ExciView/) &middot; [Workflow](#workflow) &middot; [Capabilities](#capabilities) &middot; [Quick Start](#quick-start) &middot; [Examples](#examples) &middot; [References](#references)
+[Showcase](https://ruiyiqm.github.io/ExciView/) &middot; [Manual](docs/README.md) &middot; [Workflow](#workflow) &middot; [Capabilities](#capabilities) &middot; [Quick Start](#quick-start) &middot; [Examples](#examples) &middot; [References](#references)
 
 ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aims** and **LibBSE** BSE calculations and experimental **[ABACUS BSE/LR-TDDFT](docs/abacus.md)** workflows. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
 
@@ -91,6 +91,9 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 
 ## Documentation
 
+- **[User Manual index](docs/README.md)** — Reading paths and complete table of contents
+- [Theory & physical conventions](docs/theory.md) — TDA/Full-BSE conditional density, NTOs, Mulliken, $\varepsilon_2(\omega)$, and units
+- [CLI reference](docs/cli-reference.md) — Flags, defaults, and outputs for all 7 ExciView commands
 - [Natural transition orbitals (NTOs)](docs/nto.md)
 - [ABACUS BSE/LR-TDDFT, staging and direct NAO evaluation](docs/abacus.md)
 - [Periodic BSE workflow & orbital export](docs/periodic-bse-workflow.md)
