@@ -1,6 +1,6 @@
 # CLI Reference
 
-ExciView installs **7 command-line entry points** (defined in [`pyproject.toml`](../pyproject.toml)). All state, k-point, and NTO pair indices are **zero-based** unless explicitly noted as one-based (atom indices and `--v-start`/`--c-start` band indices).
+ExciView installs **8 command-line entry points** (defined in [`pyproject.toml`](../pyproject.toml)). All state, k-point, and NTO pair indices are **zero-based** unless explicitly noted as one-based (atom indices and `--v-start`/`--c-start` band indices).
 
 ## Command overview
 
@@ -12,6 +12,7 @@ ExciView installs **7 command-line entry points** (defined in [`pyproject.toml`]
 | [`exciview-report`](#4-exciview-report) | Single-state reciprocal-space weights & transitions | FHI-aims (TDA), LibBSE (TDA & Full-BSE) | `.json`, `.npz` |
 | [`exciview-spectrum`](#5-exciview-spectrum) | Broadened optical absorption spectrum $\varepsilon_2(\omega)$ | FHI-aims ELSI (TDA) | `.csv` |
 | [`exciview-import-libbse`](#6-exciview-import-libbse) | Gather LibBSE MPI rank shards into one NPZ archive | HGAQ/LibBSE (TDA & Full-BSE) | `.npz` |
+| [`exciview-dto`](#8-exciview-dto) | Real-time dynamical transition orbitals | Occupied-orbital NPZ, QBACH | `.json`, `.npz`, optional `.cube` |
 | [`exciview-validate`](#7-exciview-validate) | Verify a run directory against a manifest | FHI-aims golden / fixture runs | Text summary or JSON |
 
 ---
@@ -192,3 +193,12 @@ exciview-validate RUN_DIRECTORY MANIFEST [--json]
 ```
 
 - Returns exit code `0` (`PASS`) on full verification and `1` (`FAIL`) on any mismatch.
+
+## 8. `exciview-dto`
+
+```sh
+exciview-dto run --source dto_input.npz --output-prefix out/dto [--frames 0 1 2] [--track-modes] [--sin-tol 1e-12] [--cos-tol 1e-12] [--ortho-tol 1e-10] [--force]
+exciview-dto import-qbach --log qbach.out --output-prefix out/qbach [--spin-factor 2] [--cubes-dir DIR] [--write-density-cubes] [--force]
+```
+
+By default all frames are analyzed in descending pair-weight order within each k-point. The importer preserves QBACH ordering. See the [DTO guide](dto.md) for the input schema, tracking constraints and amplitude-to-density conversion.

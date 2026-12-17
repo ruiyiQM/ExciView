@@ -64,6 +64,10 @@ $$\rho^{(h)}_{\mathbf{k}i}(\mathbf{r}) = \left| \sum_v U_{\mathbf{k},vi}^*\,\psi
 
 ---
 
+### Real-time dynamical transition orbitals
+
+For a propagated determinant the principal angles between the reference and current occupied spaces measure population transfer. Each pair contributes its squared sine times the k-point weight and spin factor to the excited-electron count. The [DTO derivation](dto.md#principal-angles-at-one-k-point) explains how to resolve weak excitations directly from the orthogonal residual.
+
 ## 4. Reciprocal-space weights, Mulliken projections, and average densities
 
 Implemented in `exciview.analysis.reciprocal`, `exciview.analysis.mulliken`, and `exciview.analysis.volumetric` (TDA and LibBSE Full-BSE).

@@ -190,6 +190,10 @@ the full BvK grid.
 `exciview-import-libbse --states` writes a subset of the original zero-based
 state indices. Use those original indices when loading the NPZ.
 
+## Real-time occupied subspaces
+
+[DTO NPZ v1](dto.md#input-npz-v1) accepts a fixed occupied reference and a trajectory in the same basis, with an optional positive-definite metric. Occupied overlaps alone provide reduced precision. The [QBACH adapter](dto.md#read-only-qbach-import) retains raw squared cosines and distinguishes orbital modulus cubes from converted densities.
+
 ## Result serialization
 
 Reciprocal-state, Mulliken, average-density and conditional-density analyses write a schema-versioned JSON commit record plus a compressed NPZ array payload. The JSON records the NPZ basename, keys and SHA-256 digest. Arrays must be finite and non-object. Explicit replacement applies to regular output files. Resolved input paths and output symlinks are protected even under `--force`. Optical spectra use atomic, self-describing CSV output.

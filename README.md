@@ -37,6 +37,7 @@ For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitu
 - **[Reciprocal-space weights & reports](docs/periodic-bse-workflow.md#3-export-an-exciton-result)** — k-point and band marginals, dominant transitions, and JSON/NPZ state bundles from FHI-aims ELSI (TDA) or LibBSE (TDA and Full-BSE) (`exciview-report`). Menu 5 also shows reciprocal statistics for ABACUS LR TDA.
 - **[Mulliken projections](examples/mulliken/README.md)** — Retained-mass-normalized atomic and orbital populations from FHI-aims or ABACUS outputs (menu 2).
 - **[Average densities](examples/average_density/README.md)** — Incoherent hole and electron `.cube` volumes from FHI-aims `eigenstate_density` grids, ABACUS cubes or NAOs (menu 4).
+- **[Dynamical transition orbitals](docs/dto.md)** — Analyze real-time occupied subspaces or import QBACH logs and modulus cubes (`exciview-dto`).
 - **[Natural transition orbitals](docs/nto.md)** — Per-k pair weights, coherent marginals and selected pair densities across scalar TDA sources (`exciview-nto`).
 - **[Conditional density & LibBSE import](examples/conditional_density/README.md)** — Coherent fixed-hole or fixed-electron 3D FFT `.npz` / `.cube` densities and validated MPI rank import for TDA and Full-BSE `(X, Y)` amplitudes (`exciview-conditional`, `exciview-import-libbse`, menus 6–7).
 
@@ -93,7 +94,7 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 
 - **[User Manual index](docs/README.md)** — Reading paths and complete table of contents
 - [Theory & physical conventions](docs/theory.md) — TDA/Full-BSE conditional density, NTOs, Mulliken, $\varepsilon_2(\omega)$, and units
-- [CLI reference](docs/cli-reference.md) — Flags, defaults, and outputs for all 7 ExciView commands
+- [CLI reference](docs/cli-reference.md) — Flags, defaults, and outputs for all 8 ExciView commands
 - [Natural transition orbitals (NTOs)](docs/nto.md)
 - [ABACUS BSE/LR-TDDFT, staging and direct NAO evaluation](docs/abacus.md)
 - [Periodic BSE workflow & orbital export](docs/periodic-bse-workflow.md)
@@ -103,6 +104,7 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 
 ## References
 
+- Ruiyi Zhou and Yosuke Kanai, *Dynamical transition orbitals: A particle–hole description in real-time TDDFT dynamics*, *J. Chem. Phys.* **154**, 054107 (2021). [DOI 10.1063/5.0035435](https://doi.org/10.1063/5.0035435)
 - **Exciton wavefunction analysis:** S. Bhattacharya, J. Xu, R. Zhou, and Y. Kanai, *Proton Quantum Effects on Electronic Excitation in Hydrogen-Bonded Organic Solid: A First-Principles Green’s Function Theory Study*, *J. Phys. Chem. Lett.* **17**, 1419–1427 (2026). [DOI: 10.1021/acs.jpclett.5c03515](https://doi.org/10.1021/acs.jpclett.5c03515) &middot; [arXiv:2602.07791](https://arxiv.org/abs/2602.07791)
 - **LibBSE & ExciView:** *LibBSE* — periodic Bethe–Salpeter equation solver with integrated `ExciView` post-processing ([HGAQ/LibBSE](https://github.com/HGAQ/LibBSE)). *Paper coming soon.*
 
