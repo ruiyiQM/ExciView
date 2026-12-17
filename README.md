@@ -33,12 +33,12 @@ For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitu
 
 ## Capabilities
 
-- **Absorption spectra** — Broadened ε₂ CSV spectra from FHI-aims ELSI TDA transition dipoles (`exciview-spectrum`).
-- **Reciprocal-space weights & reports** — k-point and band marginals, dominant transitions, and JSON/NPZ state bundles from ELSI or LibBSE TDA (`exciview-report`). Menu 5 also shows reciprocal statistics for ABACUS LR TDA.
-- **Mulliken projections** — Retained-mass-normalized atomic and orbital populations from FHI-aims or ABACUS outputs (menu 2).
-- **Average densities** — Incoherent hole and electron `.cube` volumes from FHI-aims `eigenstate_density` grids, ABACUS cubes or NAOs (menu 4).
-- **[Natural transition orbitals](#natural-transition-orbitals)** — Per-k pair weights, coherent marginals and selected pair densities across scalar TDA sources (`exciview-nto`).
-- **Conditional density & LibBSE import** — Coherent fixed-hole or fixed-electron 3D FFT `.npz` / `.cube` densities and validated MPI rank import for TDA and Full-BSE `(X, Y)` amplitudes (`exciview-conditional`, `exciview-import-libbse`, menus 6–7).
+- **[Absorption spectra](docs/periodic-bse-workflow.md#2-export-a-spectrum)** — Broadened ε₂ CSV spectra from FHI-aims ELSI TDA transition dipoles (`exciview-spectrum`).
+- **[Reciprocal-space weights & reports](docs/periodic-bse-workflow.md#3-export-an-exciton-result)** — k-point and band marginals, dominant transitions, and JSON/NPZ state bundles from ELSI or LibBSE TDA (`exciview-report`). Menu 5 also shows reciprocal statistics for ABACUS LR TDA.
+- **[Mulliken projections](examples/mulliken/README.md)** — Retained-mass-normalized atomic and orbital populations from FHI-aims or ABACUS outputs (menu 2).
+- **[Average densities](examples/average_density/README.md)** — Incoherent hole and electron `.cube` volumes from FHI-aims `eigenstate_density` grids, ABACUS cubes or NAOs (menu 4).
+- **[Natural transition orbitals](docs/nto.md)** — Per-k pair weights, coherent marginals and selected pair densities across scalar TDA sources (`exciview-nto`).
+- **[Conditional density & LibBSE import](examples/conditional_density/README.md)** — Coherent fixed-hole or fixed-electron 3D FFT `.npz` / `.cube` densities and validated MPI rank import for TDA and Full-BSE `(X, Y)` amplitudes (`exciview-conditional`, `exciview-import-libbse`, menus 6–7).
 
 Menus **1–5** require TDA. LibBSE Full-BSE supports conditional density with native-gauge scalar cubes. ABACUS LR full X/Y amplitudes are for inspection only. Route 2 requires scalar TDA and a full, unshifted uniform k-mesh. See the [data contract](docs/data-contract.md).
 
@@ -82,31 +82,6 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 
 </details>
 
-## Natural transition orbitals
-
-For a scalar TDA state, factor the canonical transition matrix at each k
-point. State, k and pair indices start at zero. Use an FHI-aims ELSI run, a LibBSE directory or NPZ archive,
-or [native ABACUS LR-TDDFT or internal BSE output](docs/abacus.md#native-lr-tddft-and-internal-bse)
-with `--producer abacus-lr`.
-
-```sh
-exciview-nto run --source RUN --state 1 --output-prefix out/s1
-exciview-nto run --source RUN --state 1 --orbitals CUBES --pair 0 0 --output-prefix out/fields
-```
-
-The NPZ stores ket coefficients, singular values, weights λ = σ² and
-fractions λ/W. The JSON records W = Σλ, participation W²/Σλ², gauge,
-input hashes and tied pairs as `[k, first, stop]` with exclusive stop. Compare the joint
-subspace within a tie. Zero-weight vectors are undefined. Rotating degenerate
-exciton states can change the NTOs of the selected state.
-
-Weights work with native, `first_k` or unknown gauge. Fields require matching
-native orbitals with norms within 0.001 of unity. With `--orbitals`, both
-`*.coherent.hole.cube` and `*.coherent.electron.cube` include interference
-between bands. Repeat `--pair K I` for unweighted pair densities. Pair
-selection leaves the full marginals unchanged. Cube values default to
-Bohr⁻³. The Python API in `exciview.analysis.nto` returns densities in Å⁻³.
-
 ## Examples
 
 - **[Conditional density](examples/conditional_density/README.md)** — Real ETH Euler rock-salt LiF (`python examples/conditional_density/run.py /tmp/exciview-lif`).
@@ -116,6 +91,7 @@ Bohr⁻³. The Python API in `exciview.analysis.nto` returns densities in Å⁻�
 
 ## Documentation
 
+- [Natural transition orbitals (NTOs)](docs/nto.md)
 - [ABACUS BSE/LR-TDDFT, staging and direct NAO evaluation](docs/abacus.md)
 - [Periodic BSE workflow & orbital export](docs/periodic-bse-workflow.md)
 - [Data contract, units & schemas](docs/data-contract.md)
