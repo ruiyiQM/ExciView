@@ -10,7 +10,7 @@ For a spin-unpolarized periodic calculation on a uniform, unshifted $\mathbf{k}$
 
 $$\sum_{\mathbf{k}=1}^{N_k} \sum_{v=1}^{N_v} \sum_{c=1}^{N_c} \left| X^S_{\mathbf{k}vc} \right|^2 = 1.$$
 
-- **Full-BSE (conditional density only):** resonant and antiresonant amplitude pairs $(X^S_{\mathbf{k}vc}, Y^S_{\mathbf{k}vc})$ satisfying symplectic normalization $\sum_{\mathbf{k}vc}\left(|X^S_{\mathbf{k}vc}|^2 - |Y^S_{\mathbf{k}vc}|^2\right) = 1$.
+- **LibBSE Full-BSE:** resonant and antiresonant amplitude pairs $(X^S_{\mathbf{k}vc}, Y^S_{\mathbf{k}vc})$ satisfying symplectic normalization $\sum_{\mathbf{k}vc}\left(|X^S_{\mathbf{k}vc}|^2 - |Y^S_{\mathbf{k}vc}|^2\right) = 1$.
 
 **Producer convention canonicalization:** ExciView standardizes amplitudes internally to the `pv_pc_conj` convention used by LibBSE, where $X^S_{\mathbf{k}vc}$ multiplies $\psi_{c\mathbf{k}}(\mathbf{r}_e)\psi_{v\mathbf{k}}^*(\mathbf{r}_h)$. Native FHI-aims ELSI eigenvectors use `pv_conj_pc`, so ExciView conjugates them before contraction. Real-space coherent observables (conditional densities and NTO fields) require the orbital cubes and BSE amplitudes to share the same `native` band phase gauge (e.g., `wavefunction_gauge native` in LibBSE).
 
@@ -66,9 +66,9 @@ $$\rho^{(h)}_{\mathbf{k}i}(\mathbf{r}) = \left| \sum_v U_{\mathbf{k},vi}^*\,\psi
 
 ## 4. Reciprocal-space weights, Mulliken projections, and average densities
 
-Implemented in `exciview.analysis.reciprocal`, `exciview.analysis.mulliken`, and `exciview.analysis.volumetric` (TDA states only).
+Implemented in `exciview.analysis.reciprocal`, `exciview.analysis.mulliken`, and `exciview.analysis.volumetric` (TDA and LibBSE Full-BSE).
 
-From $w_{\mathbf{k}vc} = |A_{\mathbf{k}vc}|^2$ ($\sum_{\mathbf{k}vc} w_{\mathbf{k}vc} = 1$), ExciView forms the exact marginal distributions:
+For TDA, use $w_{\mathbf{k}vc} = |A_{\mathbf{k}vc}|^2$ ($\sum_{\mathbf{k}vc} w_{\mathbf{k}vc} = 1$). For LibBSE Full-BSE, use the [unrelaxed attachment and detachment weights](data-contract.md#libbse-full-bse-averages) $w_{\mathbf{k}vc} = (|X_{\mathbf{k}vc}|^2 + |Y_{\mathbf{k}vc}|^2)/N_+$, where $N_+ = \|X\|^2 + \|Y\|^2$. The conditional intensity marginal assigns the Y contribution to the opposite band sectors. In both modes the transition weights give
 
 $$w_{\mathbf{k}} = \sum_{vc} w_{\mathbf{k}vc}, \qquad w^{(h)}_{\mathbf{k}v} = \sum_c w_{\mathbf{k}vc}, \qquad w^{(e)}_{\mathbf{k}c} = \sum_v w_{\mathbf{k}vc}.$$
 

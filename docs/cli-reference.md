@@ -9,7 +9,7 @@ ExciView installs **7 command-line entry points** (defined in [`pyproject.toml`]
 | [`exciview`](#1-exciview) | Interactive menu-driven analysis | FHI-aims, LibBSE, ABACUS LR | Snippets, `.dat`, `.json`/`.npz`, `.cube` |
 | [`exciview-conditional`](#2-exciview-conditional) | Prepare, validate, and compute coherent conditional densities | FHI-aims, LibBSE (TDA & Full-BSE), ABACUS | `.json`, `.npz`, optional `.cube` |
 | [`exciview-nto`](#3-exciview-nto) | Per-k natural transition orbitals & coherent marginals | FHI-aims, LibBSE, ABACUS LR (TDA) | `.json`, `.npz`, optional `.cube` |
-| [`exciview-report`](#4-exciview-report) | Single-state reciprocal-space weights & transitions | FHI-aims, LibBSE (TDA) | `.json`, `.npz` |
+| [`exciview-report`](#4-exciview-report) | Single-state reciprocal-space weights & transitions | FHI-aims (TDA), LibBSE (TDA & Full-BSE) | `.json`, `.npz` |
 | [`exciview-spectrum`](#5-exciview-spectrum) | Broadened optical absorption spectrum $\varepsilon_2(\omega)$ | FHI-aims ELSI (TDA) | `.csv` |
 | [`exciview-import-libbse`](#6-exciview-import-libbse) | Gather LibBSE MPI rank shards into one NPZ archive | HGAQ/LibBSE (TDA & Full-BSE) | `.npz` |
 | [`exciview-validate`](#7-exciview-validate) | Verify a run directory against a manifest | FHI-aims golden / fixture runs | Text summary or JSON |
@@ -29,16 +29,19 @@ exciview [run_directory] \
 ```
 
 **Interactive menu options:**
-- `1` — `[Mulliken] Generate Inputs` (FHI-aims/LibBSE TDA)
+- `1` — `[Mulliken] Generate Inputs` (FHI-aims or LibBSE)
 - `2` — `[Mulliken] Analyze Output` (FHI-aims, LibBSE, or ABACUS TDA)
-- `3` — `[Volumetric] Generate Inputs (Avg)` (FHI-aims/LibBSE TDA)
-- `4` — `[Volumetric] Sum Cubes (Avg)` / `Average NAO densities` (TDA)
+- `3` — `[Volumetric] Generate Inputs (Avg)` (FHI-aims or LibBSE)
+- `4` — `[Volumetric] Sum Cubes (Avg)` / `Average NAO densities` (ABACUS requires TDA)
 - `5` — `[Reciprocal] Band/BZ Analysis` (FHI-aims, LibBSE, or ABACUS LR TDA)
 - `6` — `[Conditional] Generate Orbital Cube Inputs` (FHI-aims/LibBSE)
 - `7` — `[Conditional] Calculate Conditional Density` (FHI-aims/LibBSE TDA & Full-BSE)
 - `0` — Exit
 
-*Note:* `--lr-layout`, `--lr-step`, `--ks-dir`, `--kmesh`, `--spin`, and `--bse-mode` apply to ABACUS LR sources only.
+*Note:* `--lr-layout`, `--lr-step`, `--ks-dir`, and `--kmesh` apply to ABACUS LR sources only.
+LibBSE also accepts `--spin` and `--bse-mode`. Menus 1–5 support LibBSE
+Full-BSE with [unrelaxed attachment and detachment weights](data-contract.md#libbse-full-bse-averages)
+for reciprocal statistics and FHI-aims projections and cubes.
 
 ---
 
@@ -130,15 +133,16 @@ exciview-nto run \
 
 ## 4. `exciview-report`
 
-Export a single-state reciprocal-space JSON + NPZ result bundle (TDA only).
+Export a single-state reciprocal-space JSON + NPZ result bundle.
 
 ```sh
 exciview-report RUN_DIRECTORY STATE_INDEX OUTPUT_PREFIX \
   --retained-mass FRACTION \
-  [--spin {singlet,triplet}] [--v-start V] [--c-start C] [--force]
+  [--spin {singlet,triplet}] [--bse-mode {tda,full}] [--v-start V] [--c-start C] [--force]
 ```
 
-- `RUN_DIRECTORY`: native FHI-aims run directory, LibBSE TDA directory, or LibBSE NPZ archive.
+- `RUN_DIRECTORY`: native FHI-aims TDA directory, LibBSE directory, or LibBSE NPZ archive.
+- `--bse-mode` defaults to `tda` for directories and the stored mode for archives. Use `full` for LibBSE Full-BSE.
 - `--retained-mass`: required float in `(0, 1]`.
 - `--spin`, `--v-start`, and `--c-start` apply to LibBSE inputs only.
 

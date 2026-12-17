@@ -34,13 +34,13 @@ For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitu
 ## Capabilities
 
 - **[Absorption spectra](docs/periodic-bse-workflow.md#2-export-a-spectrum)** — Broadened ε₂ CSV spectra from FHI-aims ELSI TDA transition dipoles (`exciview-spectrum`).
-- **[Reciprocal-space weights & reports](docs/periodic-bse-workflow.md#3-export-an-exciton-result)** — k-point and band marginals, dominant transitions, and JSON/NPZ state bundles from ELSI or LibBSE TDA (`exciview-report`). Menu 5 also shows reciprocal statistics for ABACUS LR TDA.
+- **[Reciprocal-space weights & reports](docs/periodic-bse-workflow.md#3-export-an-exciton-result)** — k-point and band marginals, dominant transitions, and JSON/NPZ state bundles from FHI-aims ELSI (TDA) or LibBSE (TDA and Full-BSE) (`exciview-report`). Menu 5 also shows reciprocal statistics for ABACUS LR TDA.
 - **[Mulliken projections](examples/mulliken/README.md)** — Retained-mass-normalized atomic and orbital populations from FHI-aims or ABACUS outputs (menu 2).
 - **[Average densities](examples/average_density/README.md)** — Incoherent hole and electron `.cube` volumes from FHI-aims `eigenstate_density` grids, ABACUS cubes or NAOs (menu 4).
 - **[Natural transition orbitals](docs/nto.md)** — Per-k pair weights, coherent marginals and selected pair densities across scalar TDA sources (`exciview-nto`).
 - **[Conditional density & LibBSE import](examples/conditional_density/README.md)** — Coherent fixed-hole or fixed-electron 3D FFT `.npz` / `.cube` densities and validated MPI rank import for TDA and Full-BSE `(X, Y)` amplitudes (`exciview-conditional`, `exciview-import-libbse`, menus 6–7).
 
-Menus **1–5** require TDA. LibBSE Full-BSE supports conditional density with native-gauge scalar cubes. ABACUS LR full X/Y amplitudes are for inspection only. Route 2 requires scalar TDA and a full, unshifted uniform k-mesh. See the [data contract](docs/data-contract.md).
+Menus **1–5** accept LibBSE TDA and Full-BSE states for reciprocal analysis and FHI-aims Mulliken and density outputs. Full-BSE uses unrelaxed attachment and detachment weights normalized by the promotion number. Conditional density requires native-gauge scalar orbitals. NTOs and ABACUS orbital analyses require TDA. ABACUS Full-BSE X/Y amplitudes are for inspection only. Route 2 requires scalar TDA and a full, unshifted uniform k-mesh. See the [data contract](docs/data-contract.md).
 
 ## Quick Start
 

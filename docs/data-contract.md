@@ -41,7 +41,7 @@ For the pinned ELSI dense-matrix writer used by the validated exporter, column p
 
 FHI-aims periodic BSE exporter commit `7eb777bb2cd6dd89d266972d4711740847015974` constructs each basis row in nested `(k, valence, conduction)` loops with conduction fastest. ExciView therefore uses C-order `reshape((Nk, Nv, Nc))` and validates `Nk × Nv × Nc` against both `aims.out` and ELSI.
 
-Every loaded exciton state must satisfy `sum(abs(A_kvc)**2) = 1` within `rtol=1e-8, atol=1e-10`. Golden validation scans every column with a tighter manifest tolerance.
+Every native TDA state must satisfy `sum(abs(A_kvc)**2) = 1` within `rtol=1e-8, atol=1e-10`. Golden validation scans every column with a tighter manifest tolerance.
 
 Primary implementation references:
 
@@ -72,6 +72,40 @@ The available primary sources do **not** define the physical dimensions/gauge/no
 All public selection interfaces take `retained_mass` in `(0, 1]`. ExciView sorts positive contributions descending with stable C-order tie-breaking and selects the fewest entries whose cumulative probability reaches the requested fraction. Reports always include full, target, retained and omitted mass plus request count.
 
 A per-entry cutoff is not a retained-mass guarantee and is no longer a public scientific input.
+
+## LibBSE Full-BSE averages
+
+ExciView checks the symplectic norm `‖X‖² − ‖Y‖² = 1` before computing the
+unrelaxed excited-state difference density (D2). In the diagonal-band
+approximation the transition weights are
+
+```text
+N_+ = ‖X‖² + ‖Y‖²
+w(k,v,c) = (|X(k,v,c)|² + |Y(k,v,c)|²) / N_+
+```
+
+Sum over valence bands for electron attachment on conduction bands and over
+conduction bands for hole detachment on valence bands. Before normalization
+each block has mass `N_+`, the promotion number, so their difference conserves
+charge. This calculation omits orbital relaxation. The weights are insensitive
+to the overall sign of Y. Individual states in a degenerate subspace can give
+different weights under a change of basis.
+
+For orthonormal orbitals, integrating the raw Full-BSE transition intensity
+from `exciview-conditional` over the free particle gives `N_k` times the
+transition-intensity marginal (D1). In D1 the Y term places hole weight on
+conduction bands and electron weight on valence bands. D2 keeps each particle
+in its own band sector. The two definitions coincide when Y vanishes.
+
+Full-BSE report, Mulliken and average-density JSON records add
+`bse_approximation="full"`,
+`full_bse_density_definition="unrelaxed_difference_density_attachment_detachment"`,
+`relaxation="unrelaxed"`, `normalization="promotion_number"`, `promotion_number`,
+`x_norm2`, `y_norm2` and `not_marginal_of_conditional_intensity=true`.
+The report NPZ adds `coefficients_y_real`, `coefficients_y_imag`, `x_weights`
+and `y_weights`. The last two arrays and the JSON transition fields `x_weight`
+and `y_weight` contain raw squared magnitudes. Only their sum divided by
+`N_+` gives the reported `weights` array and transition `weight`.
 
 ## Mulliken and cube handoff
 
@@ -167,7 +201,7 @@ that previously used the old pin.
 
 | Legacy workflow | Current interface |
 | --- | --- |
-| Load one LibBSE exciton for reciprocal analysis | `exciview-report RUN STATE PREFIX --retained-mass 1` for TDA, with `--spin`, `--v-start` and `--c-start` as needed. A TDA archive can also serve as `RUN`. |
+| Load one LibBSE exciton for reciprocal analysis | `exciview-report RUN STATE PREFIX --retained-mass 1` for TDA, with `--spin`, `--v-start` and `--c-start` as needed. Add `--bse-mode full` for a Full-BSE directory. NPZ archives supply their own mode. |
 | Archive distributed amplitudes | `exciview-import-libbse` with one-based band starts. Supply `--states` to export selected original zero-based state indices. |
 | Map `bandmlk*.out` or density cubes to a state | Regenerate the request snippet and supply the complete matching files. Matching uses periodic k-point coordinates and resolves path aliases. Outputs record retained mass and the diagonal-band approximation. |
 | Compute a coherent density with one particle fixed | Use `exciview-conditional run` with native-gauge scalar orbital cubes. Pass `--states` for a degenerate subspace or `--bse-mode full` for a Full-BSE directory. |

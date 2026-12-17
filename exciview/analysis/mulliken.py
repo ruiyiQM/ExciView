@@ -6,7 +6,9 @@ from pathlib import Path
 import numpy as np
 
 from exciview.analysis.conditional import _verified_provenance
-from exciview.analysis.reciprocal import _state_weights, select_probability_mass
+from exciview.analysis.reciprocal import (
+    _full_bse_header, _state_weights, full_bse_fields, select_probability_mass,
+)
 from exciview.io.abacus import read_pbands, read_stru_out
 from exciview.io.abacus_binding import read_band_out, validate_state_binding
 from exciview.io.aims_parser import (
@@ -26,6 +28,7 @@ def generate_mulliken_inputs(exciton, retained_mass=0.99, filename="mulliken_sni
     ensure_outputs_do_not_overlap_inputs([filename], exciton.input_paths)
     with open(filename, "w") as file:
         file.write(f"# ExciView Mulliken requests | state {exciton.id}\n")
+        file.write(_full_bse_header(exciton))
         file.write(f"# retained_mass_target={retained_mass:.15g}\n")
         file.write(f"# full_weight={report['full_mass']:.15g}\n")
         file.write(f"# retained_weight={report['retained_mass']:.15g}\n")
@@ -284,6 +287,7 @@ def _write_populations(exciton, output, bundle_prefix, force, requests, referenc
                     "electron": report["electron_population_sum"],
                 },
             }
+            document.update(full_bse_fields(exciton) or {})
             if species is None:
                 document["kpoint_files"] = [
                     {"k_index": int(k), "aims_kpoint": int(k+1), "file": path.name,

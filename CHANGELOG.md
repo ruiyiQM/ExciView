@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Analyze LibBSE Full-BSE states in `exciview-report` and menus 1–5.
+  Reciprocal weights, FHI-aims Mulliken populations and average densities
+  use unrelaxed attachment and detachment normalized by the promotion number.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added

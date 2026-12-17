@@ -8,7 +8,9 @@ import numpy as np
 
 from exciview._constants import BOHR_TO_ANGSTROM
 from exciview.analysis.conditional import _verified_provenance
-from exciview.analysis.reciprocal import _state_weights, select_probability_mass
+from exciview.analysis.reciprocal import (
+    _full_bse_header, _state_weights, full_bse_fields, select_probability_mass,
+)
 from exciview.io.abacus import AbacusCubeProvider
 from exciview.io.abacus_nao import NaoProvider
 from exciview.io.abacus_binding import validate_route
@@ -58,6 +60,7 @@ def generate_cube_inputs(exciton, retained_mass=0.99, filename="cube_snippet.in"
     ensure_outputs_do_not_overlap_inputs([filename], exciton.input_paths)
     with open(filename, "w") as f:
         f.write(f"# ExciView average-density cube requests | state {exciton.id}\n")
+        f.write(_full_bse_header(exciton))
         f.write(f"# retained_mass_target={retained_mass:.15g}\n")
         f.write(f"# hole_full_weight={hole_full:.15g}\n")
         f.write(f"# hole_retained_weight={hole_mass:.15g}\n")
@@ -295,6 +298,7 @@ def sum_abacus_average_density(exciton, provider, *, output_directory=".", bundl
 
 def _write_average(exciton, averages, report, used_files, bundle_prefix, force, *,
                    grid, bohr, ref_atoms=None, extra=None):
+    fields = full_bse_fields(exciton)
     ref_origin, ref_spacing, cell, numbers, positions = grid
     output_directory = report["hole"]["output"].parent
     density_unit = report["density_unit"]
@@ -310,6 +314,9 @@ def _write_average(exciton, averages, report, used_files, bundle_prefix, force, 
                 f"retained_weight={report[label]['retained_weight']:.15g}; "
                 f"omitted_weight={report[label]['omitted_weight']:.15g}"
             )
+            if fields:
+                comment += ("; fullbse=unrelaxed_difference_density; "
+                            f"promotion_number={fields['promotion_number']:.15g}")
             if ref_atoms is None:
                 write_bvk_cube(temporary_output, averages[label], ref_origin, ref_spacing,
                                numbers, positions, cube_output_unit=density_unit, comment=comment)
@@ -366,6 +373,7 @@ def _write_average(exciton, averages, report, used_files, bundle_prefix, force, 
                 ],
             }
             document.update(extra or {})
+            document.update(fields or {})
             report["bundle"] = write_result_bundle(
                 bundle_prefix,
                 document,

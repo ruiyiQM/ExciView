@@ -91,9 +91,10 @@ def main(argv=None):
     libbse_run = (source / "libbse.in").is_file()
 
     lr = args.producer == "abacus-lr" or conditional.is_abacus_lr_source(source)
-    if not lr and any(v is not None for v in (args.lr_layout, args.lr_step, args.ks_dir, args.kmesh,
-                                               args.spin, args.bse_mode)):
+    if not lr and any(v is not None for v in (args.lr_layout, args.lr_step, args.ks_dir, args.kmesh)):
         parser.error("LR options require an ABACUS LR source.")
+    if not (lr or archive or libbse_run) and (args.spin or args.bse_mode == "full"):
+        parser.error("Native FHI-aims ELSI requires TDA and determines the channel from the run.")
     if not lr and args.producer not in ("auto", "libbse" if archive or libbse_run else "fhiaims"):
         parser.error("Requested producer does not match the source.")
     # Load the selected state once; all menu actions reuse this in-memory object.
@@ -114,11 +115,13 @@ def main(argv=None):
             )
             _print_run_summary(exciton.run_metadata)
         elif archive:
-            exciton = ExcitonState.from_npz(source, s_idx)
+            exciton = conditional.load_conditional_state(
+                source, s_idx, spin=args.spin, bse_mode=args.bse_mode,
+            )
             _print_run_summary(exciton.run_metadata)
         elif libbse_run:
-            spin = input("LibBSE channel [singlet]: ").strip() or None
-            mode = input("LibBSE approximation [tda]: ").strip() or None
+            spin = args.spin or input("LibBSE channel [singlet]: ").strip() or None
+            mode = args.bse_mode or input("LibBSE approximation [tda]: ").strip() or None
             band = input("First conduction band [auto]: ").strip()
             exciton = conditional.load_conditional_state(
                 source, s_idx, spin=spin, bse_mode=mode, c_start=int(band) if band else None,
@@ -155,7 +158,10 @@ def main(argv=None):
             break
         try:
             if opt in {"1", "2", "3", "4", "5"}:
-                exciton.require_tda()
+                reciprocal._state_weights(exciton)
+                if exciton.bse_approximation == "full":
+                    print("Full-BSE: unrelaxed difference (attachment/detachment) densities, "
+                          "normalized by N+.")
             if abacus and opt in {"1", "3", "6", "7"}:
                 raise ValueError("Use the ABACUS SCF/get_wf workflow and exciview-conditional.")
             if abacus and opt == "2":
