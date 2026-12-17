@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 314" width="960" height="314" fill="none" role="img" aria-label="ExciView v0.4.0 analysis data flow from FHI-aims, HGAQ/LibBSE, and ABACUS to conditional density, NTOs, weights, spectra, and average densities">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 314" width="960" height="314" fill="none" role="img" aria-label="ExciView analysis data flow from FHI-aims, HGAQ/LibBSE, and ABACUS to conditional density, NTOs, weights, spectra, and average densities">
   <defs>
     <marker id="arr-light" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto">
       <path d="M1.2 1.4 L6.8 4 L1.2 6.6" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -112,7 +112,7 @@
     </g>
 
     <line x1="364" y1="192" x2="504" y2="192" stroke="#cbd5e1" stroke-width="1"/>
-    <text x="434" y="210" text-anchor="middle" class="mono" font-size="10" font-weight="600" fill="#1f4e79">v0.4.0 · NumPy Core</text>
+    <text x="434" y="210" text-anchor="middle" class="mono" font-size="10" font-weight="600" fill="#1f4e79">NumPy Core</text>
     <text x="434" y="226" text-anchor="middle" class="mono" font-size="9" fill="#71717a">TDA · Full-BSE (X, Y) · 3D FFT</text>
 
     <!-- Hub Right Ports -->
@@ -141,7 +141,7 @@
     <text x="632" y="108.5" class="sans title" font-size="12.2">Natural Transition Orbitals</text>
     <rect x="850" y="97" width="84" height="16" rx="4" fill="#f1f5f9"/>
     <text x="892" y="108" text-anchor="middle" class="mono cmd">exciview-nto</text>
-    <text x="632" y="124.5" class="sans sub" font-size="10">Per-k SVD (λ = σ²) · Participation &amp; Pair Fields (v0.4.0)</text>
+    <text x="632" y="124.5" class="sans sub" font-size="10">Per-k SVD (λ = σ²) · Participation &amp; Pair Fields</text>
   </g>
 
   <!-- 3. Weights & Reports -->

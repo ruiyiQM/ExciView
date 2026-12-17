@@ -1,12 +1,30 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0] - 2026-12-17
 
 ### Added
 
-- Analyze LibBSE Full-BSE states in `exciview-report` and menus 1–5.
-  Reciprocal weights, FHI-aims Mulliken populations and average densities
-  use unrelaxed attachment and detachment normalized by the promotion number.
+- Compute LibBSE Full-BSE average densities and FHI-aims Mulliken projections
+  using the D2 unrelaxed difference density (attachment and detachment)
+  normalized by the promotion number.
+- Run `exciview-report --bse-mode full` for LibBSE states to export
+  `x_weights`, `y_weights`, `coefficients_y_*` and provenance metadata.
+- Pre-fill the LibBSE prompts in `exciview` with `--spin` and `--bse-mode`.
+
+### Changed
+
+- Interactive menus 1–5 now accept LibBSE Full-BSE states alongside TDA.
+  ABACUS projections, densities and reports explicitly reject Full-BSE/LR
+  states with X/Y amplitudes.
+- Adopt PEP 639 package metadata with `license = "BSD-3-Clause"`,
+  `license-files = ["LICENSE"]` and `setuptools>=77`.
+
+### Documentation
+
+- Add a [user manual](docs/README.md) covering [theory](docs/theory.md),
+  the [CLI](docs/cli-reference.md) and [natural transition orbitals](docs/nto.md).
+- Redesign the README and Pages showcase with a custom SVG wordmark and
+  data-flow diagrams.
 
 ## [0.4.0] - 2026-12-17
 

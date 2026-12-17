@@ -13,9 +13,10 @@ and [result schema](../validation/result-v1.schema.json).
 - ELSI CSC BSE eigenvectors, real or complex, little- or big-endian;
 - zero-based ExciView state/k-point indices and one-based FHI-aims band/k-point indices.
 
-These requirements apply to the native FHI-aims TDA workflow. The conditional
-analysis also accepts LibBSE Full-BSE and molecular Γ-only sources. Both
-workflows reject shifted or irreducible meshes, SOC, and spin polarization.
+These requirements apply to the native FHI-aims TDA workflow. LibBSE sources also
+accept Full-BSE for reports, FHI-aims Mulliken projections, average densities and
+conditional densities; conditional analysis also accepts molecular Γ-only sources.
+Both workflows reject shifted or irreducible meshes, SOC, and spin polarization.
 
 For [ABACUS LR-TDDFT and internal BSE](abacus.md#native-lr-tddft-and-internal-bse),
 raw Full-BSE X/Y amplitudes are available for inspection only. Internal BSE

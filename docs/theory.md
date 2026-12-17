@@ -68,7 +68,7 @@ $$\rho^{(h)}_{\mathbf{k}i}(\mathbf{r}) = \left| \sum_v U_{\mathbf{k},vi}^*\,\psi
 
 Implemented in `exciview.analysis.reciprocal`, `exciview.analysis.mulliken`, and `exciview.analysis.volumetric` (TDA and LibBSE Full-BSE).
 
-For TDA, use $w_{\mathbf{k}vc} = |A_{\mathbf{k}vc}|^2$ ($\sum_{\mathbf{k}vc} w_{\mathbf{k}vc} = 1$). For LibBSE Full-BSE, use the [unrelaxed attachment and detachment weights](data-contract.md#libbse-full-bse-averages) $w_{\mathbf{k}vc} = (|X_{\mathbf{k}vc}|^2 + |Y_{\mathbf{k}vc}|^2)/N_+$, where $N_+ = \|X\|^2 + \|Y\|^2$. The conditional intensity marginal assigns the Y contribution to the opposite band sectors. In both modes the transition weights give
+For TDA, use $w_{\mathbf{k}vc} = |X_{\mathbf{k}vc}|^2$ ($\sum_{\mathbf{k}vc} w_{\mathbf{k}vc} = 1$). For LibBSE Full-BSE, use the [unrelaxed attachment and detachment weights](data-contract.md#libbse-full-bse-averages) $w_{\mathbf{k}vc} = (|X_{\mathbf{k}vc}|^2 + |Y_{\mathbf{k}vc}|^2)/N_+$, where $N_+ = \|X\|^2 + \|Y\|^2$. The conditional intensity marginal assigns the Y contribution to the opposite band sectors. In both modes the transition weights give
 
 $$w_{\mathbf{k}} = \sum_{vc} w_{\mathbf{k}vc}, \qquad w^{(h)}_{\mathbf{k}v} = \sum_c w_{\mathbf{k}vc}, \qquad w^{(e)}_{\mathbf{k}c} = \sum_v w_{\mathbf{k}vc}.$$
 

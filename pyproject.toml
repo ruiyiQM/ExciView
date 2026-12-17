@@ -1,13 +1,14 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "exciview"
-version = "0.4.0"
+version = "0.5.0"
 description = "Exciton and natural transition orbital analysis for FHI-aims, LibBSE, and ABACUS BSE/LR-TDDFT workflows"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
 authors = [
   { name="Ruiyi Zhou", email="ruiyi.zhou@phys.chem.ethz.ch" },
@@ -15,7 +16,6 @@ authors = [
 dependencies = ["numpy"]
 classifiers = [
   "Development Status :: 4 - Beta",
-  "License :: OSI Approved :: BSD License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",

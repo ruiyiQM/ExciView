@@ -26,7 +26,7 @@ ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aim
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workflow-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/workflow-light.svg" />
-  <img src="docs/assets/workflow-light.svg" alt="ExciView v0.4.0 workflow from FHI-aims, HGAQ/LibBSE, and experimental ABACUS to conditional density, NTOs, weights, spectra, and average densities" width="100%" />
+  <img src="docs/assets/workflow-light.svg" alt="ExciView workflow from FHI-aims, HGAQ/LibBSE, and experimental ABACUS to conditional density, NTOs, weights, spectra, and average densities" width="100%" />
 </picture>
 
 For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitude shards, using complex Bloch cubes for real-space fields or evaluating numerical atomic orbitals (NAOs) directly from KS coefficients and radial tables with [Route 2](docs/abacus.md#direct-numerical-atomic-orbitals).

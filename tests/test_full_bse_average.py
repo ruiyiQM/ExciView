@@ -215,6 +215,19 @@ class FullBSEAverageTests(unittest.TestCase):
         self.assertIn("Total Norm: 1.000000", buffer.getvalue())
         self.assertNotIn("[Error]", buffer.getvalue())
 
+    def test_abacus_full_bse_rejected_before_path_prompts(self):
+        for orbital_format, option in [("abacus", "2"), ("abacus", "4"), ("abacus-nao", "4")]:
+            with self.subTest(orbital_format=orbital_format, option=option):
+                output = io.StringIO()
+                with patch("builtins.input", side_effect=["0", "", option, "0"]) as prompts:
+                    with redirect_stdout(output):
+                        interactive([str(LIF), "--bse-mode", "full", "--spin", "singlet",
+                                     "--orbital-format", orbital_format])
+                self.assertIn("[Error] ABACUS projections and densities require TDA.", output.getvalue())
+                self.assertNotIn("Full-BSE: unrelaxed difference", output.getvalue())
+                self.assertEqual([call.args[0] for call in prompts.call_args_list[2:]],
+                                 ["Select: ", "Select: "])
+
     def test_bad_sources_fail_closed(self):
         run = self.root / "run"
         output = write_libbse_run(run, [[1.25, 0]], [[0, .75]])

@@ -810,7 +810,7 @@ def write_landing_page(out_dir: Path) -> None:
         <a href="#quickstart">03 CLI</a>
         <a href="#references">04 METHOD</a>
         <a href="https://github.com/ruiyiQM/ExciView/blob/main/docs/README.md">DOCS &#8599;</a>
-        <strong style="color:var(--cobalt)">v0.4.0</strong>
+        <strong style="color:var(--cobalt)">v0.5.0</strong>
         <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color theme">&#9728; / &#9790;</button>
       </div>
     </nav>
@@ -847,7 +847,7 @@ def write_landing_page(out_dir: Path) -> None:
     </header>
 
     <div class="spec-strip">
-      <div class="spec-cell"><small>Release</small><strong>v0.4.0 &middot; <span style="white-space:nowrap">BSD-3-Clause</span></strong></div>
+      <div class="spec-cell"><small>Release</small><strong>v0.5.0 &middot; <span style="white-space:nowrap">BSD-3-Clause</span></strong></div>
       <div class="spec-cell"><small>Backends</small><strong>FHI-aims &middot; LibBSE &middot; ABACUS</strong></div>
       <div class="spec-cell"><small>Core Runtime</small><strong>Python &ge; 3.9 &middot; NumPy</strong></div>
       <div class="spec-cell"><small>Upstream</small><strong>HGAQ/LibBSE tools/ExciView</strong></div>
@@ -862,8 +862,8 @@ def write_landing_page(out_dir: Path) -> None:
         </p>
       </div>
       <div class="frame-box">
-        <img class="img-light" src="assets/v2/workflow-light.svg" alt="ExciView v0.4.0 analysis data flow">
-        <img class="img-dark" src="assets/v2/workflow-dark.svg" alt="ExciView v0.4.0 analysis data flow">
+        <img class="img-light" src="assets/v2/workflow-light.svg" alt="ExciView analysis data flow">
+        <img class="img-dark" src="assets/v2/workflow-dark.svg" alt="ExciView analysis data flow">
       </div>
     </section>
 
@@ -879,7 +879,7 @@ def write_landing_page(out_dir: Path) -> None:
           <p>Coherent fixed-hole or fixed-electron 3D densities exported to <code>.npz</code> and Gaussian <code>.cube</code> via <code>exciview-conditional</code> and <code>exciview-import-libbse</code>.</p>
         </div>
         <div class="module">
-          <div class="module-eq">T<sub>k</sub> = U &Sigma; V&dagger; &middot; &lambda; = &sigma;&sup2; &middot; NEW IN v0.4.0</div>
+          <div class="module-eq">T<sub>k</sub> = U &Sigma; V&dagger; &middot; &lambda; = &sigma;&sup2;</div>
           <h3>Natural Transition Orbitals (NTOs)</h3>
           <p>Canonical per-k transition SVD, participation ratios, tied-subspace tracking, coherent marginals, and real-space pair fields via <code>exciview-nto</code>.</p>
         </div>

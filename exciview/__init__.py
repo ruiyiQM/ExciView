@@ -1,6 +1,6 @@
 """ExciView: exciton and NTO analysis for FHI-aims, LibBSE, and ABACUS BSE/LR-TDDFT."""
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 from .data import ExcitonState, KPoint
 from .run import RunMetadata

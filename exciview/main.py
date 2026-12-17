@@ -151,13 +151,15 @@ def main(argv=None):
             print("6. [Conditional] Generate Orbital Cube Inputs")
             print("7. [Conditional] Calculate Conditional Density")
         print("0. Exit")
-        
+
         opt = input("Select: ").strip()
-        
+
         if opt == "0":
             break
         try:
             if opt in {"1", "2", "3", "4", "5"}:
+                if abacus and opt in {"2", "4"} and exciton.bse_approximation == "full":
+                    raise ValueError("ABACUS projections and densities require TDA.")
                 reciprocal._state_weights(exciton)
                 if exciton.bse_approximation == "full":
                     print("Full-BSE: unrelaxed difference (attachment/detachment) densities, "
