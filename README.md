@@ -1,11 +1,15 @@
-# <img src="docs/assets/exciview-emblem.svg" width="26" valign="middle" alt="" /> ExciView
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/wordmark-light.svg" />
+  <img src="docs/assets/wordmark-light.svg" alt="ExciView" height="44" />
+</picture>
 
 [![CI status](https://img.shields.io/github/actions/workflow/status/ruiyiQM/ExciView/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/ruiyiQM/ExciView/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/ruiyiQM/ExciView?style=flat-square&color=1f4e79&label=release)](https://github.com/ruiyiQM/ExciView/releases)
 [![Python >=3.9](https://img.shields.io/badge/python-%E2%89%A53.9-52525b?style=flat-square)](pyproject.toml)
 [![BSD-3-Clause license](https://img.shields.io/badge/license-BSD--3--Clause-52525b?style=flat-square)](LICENSE)
 
-[Workflow](#workflow) &middot; [Capabilities](#capabilities) &middot; [Quick Start](#quick-start) &middot; [Examples](#examples) &middot; [Documentation](#documentation)
+[Showcase](https://ruiyiqm.github.io/ExciView/) &middot; [Workflow](#workflow) &middot; [Capabilities](#capabilities) &middot; [Quick Start](#quick-start) &middot; [Examples](#examples) &middot; [References](#references)
 
 ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aims** and **LibBSE** BSE calculations and experimental **[ABACUS BSE/LR-TDDFT](docs/abacus.md)** workflows. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
 
@@ -22,10 +26,10 @@ ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aim
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workflow-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/workflow-light.svg" />
-  <img src="docs/assets/workflow-light.svg" alt="ExciView workflow from FHI-aims and HGAQ/LibBSE to spectra, weights, average densities, and conditional density" width="100%" />
+  <img src="docs/assets/workflow-light.svg" alt="ExciView v0.4.0 workflow from FHI-aims, HGAQ/LibBSE, and experimental ABACUS to conditional density, NTOs, weights, spectra, and average densities" width="100%" />
 </picture>
 
-The diagram shows the FHI-aims and LibBSE paths. For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitude shards. Use complex Bloch cubes for real-space fields or evaluate numerical atomic orbitals (NAOs) directly from KS coefficients and radial tables with [Route 2](docs/abacus.md#direct-numerical-atomic-orbitals).
+For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitude shards, using complex Bloch cubes for real-space fields or evaluating numerical atomic orbitals (NAOs) directly from KS coefficients and radial tables with [Route 2](docs/abacus.md#direct-numerical-atomic-orbitals).
 
 ## Capabilities
 
@@ -117,6 +121,11 @@ Bohr⁻³. The Python API in `exciview.analysis.nto` returns densities in Å⁻�
 - [Data contract, units & schemas](docs/data-contract.md)
 - [Examples index](examples/README.md) &middot; [Release history](CHANGELOG.md)
 - [Test suite](tests/) &middot; [Si validation manifest](validation/si-777-1v1c-average-density.json)
+
+## References
+
+- **Exciton wavefunction analysis:** S. Bhattacharya, J. Xu, R. Zhou, and Y. Kanai, *Proton Quantum Effects on Electronic Excitation in Hydrogen-Bonded Organic Solid: A First-Principles Green’s Function Theory Study*, *J. Phys. Chem. Lett.* **17**, 1419–1427 (2026). [DOI: 10.1021/acs.jpclett.5c03515](https://doi.org/10.1021/acs.jpclett.5c03515) &middot; [arXiv:2602.07791](https://arxiv.org/abs/2602.07791)
+- **LibBSE & ExciView:** *LibBSE* — periodic Bethe–Salpeter equation solver with integrated `ExciView` post-processing ([HGAQ/LibBSE](https://github.com/HGAQ/LibBSE)). *Paper coming soon.*
 
 ## License & Acknowledgments
 
