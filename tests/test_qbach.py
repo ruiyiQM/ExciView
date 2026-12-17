@@ -1,5 +1,7 @@
 """Synthetic QBACH stdout matching the producer's non-XML projection tables."""
 
+import contextlib
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -40,7 +42,7 @@ CUBE = """
 1 0 1 0
 1 0 0 1
 1 1 0 0 0
-  5.00000e-01  5.00000e-01
+  6.00000e-01  8.00000e-01
 """
 
 
@@ -96,6 +98,19 @@ class QBACHTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.parse(bad)
 
+    def test_fft_volume_scaling(self):
+        # Two voxels of 3 bohr³ each, with a constant unit FFT modulus.
+        self.cube.write_text(
+            CUBE.replace("2 1 0 0", "2 3 0 0").replace(
+                "6.00000e-01  8.00000e-01", "1.00000e+00  1.00000e+00"
+            )
+        )
+        rho, info = qbach_amplitude_cube_to_density(self.cube)
+        self.assertAlmostEqual(info["cell_volume_bohr3"], 6.0)
+        self.assertAlmostEqual(info["raw_squared_integral"], 1.0)
+        np.testing.assert_allclose(rho, 1 / 6)
+        self.assertAlmostEqual(3 * rho.sum(), 1.0)
+
     def test_hole(self):
         for kwargs in ({"normalize": True}, {"cos2_theta": 0.5}):
             rho, info = qbach_amplitude_cube_to_density(self.cube, **kwargs)
@@ -104,9 +119,28 @@ class QBACHTests(unittest.TestCase):
         for kwargs in ({"normalize": True, "cos2_theta": 0.5}, {"cos2_theta": 0}):
             with self.assertRaises(ValueError):
                 qbach_amplitude_cube_to_density(self.cube, **kwargs)
-        self.cube.write_text(CUBE.replace("5.00000", "-5.00000"))
+        self.cube.write_text(CUBE.replace("6.00000", "-6.00000"))
         with self.assertRaises(ValueError):
             qbach_amplitude_cube_to_density(self.cube)
+
+    def test_invalid_cube_leaves_no_directory(self):
+        self.log.write_text(SET)
+        self.cube.write_text(CUBE.replace("6.00000", "-6.00000"))
+        prefix = self.root / "missing" / "out"
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(
+                [
+                    "import-qbach",
+                    "--log",
+                    str(self.log),
+                    "--cubes-dir",
+                    str(self.root),
+                    "--output-prefix",
+                    str(prefix),
+                    "--write-density-cubes",
+                ]
+            )
+        self.assertFalse(prefix.parent.exists())
 
     def test_import(self):
         from exciview.io.cube_tools import read_cube_grid_fast
@@ -132,7 +166,7 @@ class QBACHTests(unittest.TestCase):
         self.assertEqual(entry["output"]["field_representation"], "density")
         path = self.root / entry["output"]["file"]
         density, header = read_cube_grid_fast(path)
-        np.testing.assert_allclose(density, 0.25)
+        np.testing.assert_allclose(density.ravel(), [0.18, 0.32])
         np.testing.assert_array_equal(
             header.origin_angstrom, read_cube_grid_fast(self.cube)[1].origin_angstrom
         )

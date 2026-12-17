@@ -105,14 +105,18 @@ def parse_qbach_log(path):
 
 
 def qbach_amplitude_cube_to_density(path, output=None, *, cos2_theta=None, normalize=False):
-    """Square a modulus, optionally dividing by hole cos² or measured integral."""
+    """Convert a QBACH FFT modulus to bohr⁻³, optionally normalizing a hole."""
     from .cube_tools import read_cube_grid_fast
 
     values, header = read_cube_grid_fast(path)
     if np.any(values < 0) or "ExciView QBACH density" in header.comments[0]:
         raise ValueError("Expected a QBACH orbital modulus.")
     dv = abs(np.linalg.det(header.voxel_vectors_angstrom / BOHR_TO_ANGSTROM))
-    density = values**2
+    # QBACH writes the unscaled inverse FFT, sqrt(cell volume) * |psi|.
+    omega = dv * values.size
+    if not 0 < omega < np.inf:
+        raise ValueError("Invalid QBACH cell volume.")
+    density = values**2 / omega
     integral = float(density.sum() * dv)
     if not np.isfinite(integral) or (normalize and cos2_theta is not None):
         raise ValueError("Invalid density integral or conflicting normalization.")
@@ -130,7 +134,9 @@ def qbach_amplitude_cube_to_density(path, output=None, *, cos2_theta=None, norma
         with Path(path).open() as source, Path(output).open("x") as stream:
             next(source)
             next(source)
-            stream.write("ExciView QBACH density (bohr^-3)\nSquared orbital modulus\n")
+            stream.write(
+                "ExciView QBACH density (bohr^-3)\nSquared FFT modulus divided by cell volume\n"
+            )
             for _ in range(4 + header.n_atoms):
                 stream.write(next(source))
             for row in density.reshape(-1, density.shape[-1]):
@@ -138,6 +144,7 @@ def qbach_amplitude_cube_to_density(path, output=None, *, cos2_theta=None, norma
                     stream.write(" ".join(f"{x:.12e}" for x in row[j : j + 6]) + "\n")
     return density, dict(
         field_representation="modulus",
+        cell_volume_bohr3=float(omega),
         raw_squared_integral=integral,
         density_integral=integral / divisor,
         normalization_divisor=divisor,

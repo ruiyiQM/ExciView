@@ -20,9 +20,7 @@ def _run(args, source, document):
         data = dict(archive)
         if len(data) != len(archive.files):
             raise ValueError("Duplicate NPZ keys.")
-    if any(not isinstance(value, np.ndarray) for value in data.values()):
-        raise ValueError("Expected NPZ array entries.")
-    version = data.pop("schema_version")
+    version = np.asarray(data.pop("schema_version"))
     if version.ndim or version.dtype.kind not in "iu" or version != 1:
         raise ValueError("Expected integer scalar schema_version=1.")
     overlap = "M" in data
@@ -97,11 +95,14 @@ def _bundle(args):
     source = Path(args.source).expanduser().absolute()
     inputs = [source]
     prefix = Path(args.output_prefix).expanduser().absolute()
-    prefix.parent.mkdir(parents=True, exist_ok=True)
     document = dict(
         kind="dynamical_transition_orbitals", schema_version=1, exciview_version=__version__
     )
-    with tempfile.TemporaryDirectory(dir=prefix.parent) as tmp:
+    # Stage on the destination filesystem. Only publication creates missing directories.
+    parent = prefix.parent
+    while not parent.exists():
+        parent = parent.parent
+    with tempfile.TemporaryDirectory(dir=parent) as tmp:
         staged = []
         if args.command == "run":
             arrays = _run(args, source, document)

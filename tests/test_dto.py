@@ -63,8 +63,69 @@ class DTOTests(unittest.TestCase):
         result = analyze(ref @ q, td @ q)
         h = result["hole"][0, 0]
         np.testing.assert_allclose(h.conj().T @ h, np.eye(4), atol=1e-13)
+        e = result["electron"][0, 0]
+        np.testing.assert_allclose(e.conj().T @ e, np.eye(4), atol=1e-13, rtol=0)
         np.testing.assert_allclose(result["cos_theta"][0, 0, 1], 1e-7, rtol=1e-7)
         np.testing.assert_allclose(result["sin_theta"][0, 0, -1], 1e-8, rtol=1e-7)
+
+    def test_mixed_scale_electrons_and_cluster_alignment(self):
+        rng = np.random.default_rng(42)
+
+        def rotation(n):
+            z = rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n))
+            return np.linalg.qr(z)[0]
+
+        p = np.pi / 2
+        for angles in (
+            (0.5, 2e-12),
+            (0.5, 2e-12, 3e-12),
+            (p, 1e-12, 1e-14),
+            (p, p - 1e-9, p / 2, p / 2),
+            (p, p - 1e-9, p / 2 + 1e-7, p / 2 - 1e-7),
+            (p, p - 5e-13, 0.3, 1e-8),
+            (p, p - 1e-9, p - 0.009, p - 0.011),
+        ):
+            ref, td = states(*angles)
+            n = len(angles)
+            for trial in range(20):
+                with self.subTest(angles=angles, trial=trial):
+                    # Include dense complex basis changes and nonorthogonal metrics.
+                    transform = rotation(2 * n)
+                    metric = None
+                    if trial % 2:
+                        transform *= np.linspace(1.0, 2.0, 2 * n)
+                        inverse = np.linalg.inv(transform)
+                        metric = inverse.conj().T @ inverse
+                    result = analyze(
+                        transform @ ref @ rotation(n), transform @ td @ rotation(n), S=metric
+                    )
+                    h, e, t, c, s, active = (
+                        result[key][0, 0]
+                        for key in (
+                            "hole",
+                            "electron",
+                            "rotated_td",
+                            "cos_theta",
+                            "sin_theta",
+                            "active_mask",
+                        )
+                    )
+                    S = np.eye(2 * n) if metric is None else metric
+
+                    def check(actual, expected):
+                        np.testing.assert_allclose(actual, expected, atol=1e-13, rtol=0)
+
+                    check(h.conj().T @ S @ h, np.eye(n))
+                    check(e.conj().T @ S @ e, np.diag(active.astype(float)))
+                    check(h.conj().T @ S @ e, 0)
+                    check(h.conj().T @ S @ t, np.diag(c))
+                    check(s, np.sort(np.sin(angles))[::-1])
+                    check((h * c + e * s)[:, active], t[:, active])
+
+    def test_shared_metric_and_cosine_bound(self):
+        ref, td = states(0)
+        result = analyze([ref, ref], [td, td * (1 + 1e-14)], S=np.eye(2))
+        np.testing.assert_array_equal(result["cos_theta"], np.ones((1, 2, 1)))
 
     def test_metric_k_quadrature(self):
         ref, td = states(0.4)
@@ -115,6 +176,15 @@ class DTOTests(unittest.TestCase):
         for m in (np.eye(2) * 2, ref, [[np.nan]]):
             with self.assertRaises(ValueError):
                 analyze(M=m)
+
+    def test_rejected_input_creates_no_output_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "bad.npz"
+            prefix = Path(tmp) / "new" / "out"
+            np.savez(source, schema_version=1, M=[[1.5]])
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                main(["run", "--source", str(source), "--output-prefix", str(prefix)])
+            self.assertFalse(prefix.parent.exists())
 
     def test_cli(self):
         ref, td = states(0.1)

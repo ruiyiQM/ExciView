@@ -84,7 +84,10 @@ def check(mf, ref, frames):
     ao_td = mo @ frames
     ao_he = holes.conj().swapaxes(-1, -2) @ (metric @ electrons)
     ao_gram = ao_td.conj().swapaxes(-1, -2) @ (metric @ ao_td)
+    ao_ee = electrons.conj().swapaxes(-1, -2) @ (metric @ electrons)
+    target = np.eye(n) * result["active_mask"][..., None, :]
     data = dict(
+        ao_electron_ortho=float(abs(ao_ee - target).max()),
         ao_he_overlap=float(abs(ao_he).max()),
         ao_ortho_err=float(abs(ao_gram - np.eye(n)).max()),
         excited_electrons=result["excited_electrons"].tolist(),
@@ -93,6 +96,7 @@ def check(mf, ref, frames):
         sum_err=float(abs(trace - result["excited_electrons"]).max()),
         gauge_err=float(abs(rotated["weights"] - result["weights"]).max()),
     )
+    require(data["ao_electron_ortho"] <= 1e-13, "active electron AO orthonormality")
     require(data["ao_ortho_err"] < 1e-12 and data["ao_he_overlap"] < 1e-13, "AO orthogonality")
     require(data["ortho_err"] < 1e-12 and data["he_overlap"] < 1e-13, "orthogonality")
     require(max(data["sum_err"], data["gauge_err"]) < 1e-12, "trace and gauge")

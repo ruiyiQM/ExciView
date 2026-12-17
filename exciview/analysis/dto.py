@@ -50,19 +50,27 @@ def _match(score):
     return np.argsort(row[1:])
 
 
-def _residual_modes(delta, apply, chol):
-    gram = delta.conj().T @ apply(delta)
-    w, v = np.linalg.eigh((gram + gram.conj().T) / 2)
-    noise = 32 * len(w) * np.finfo(float).eps * w[-1]
-    if w[0] < -noise:
-        raise ValueError("Indefinite residual Gram matrix.")
-    # Resolve mixed-scale null spaces without amplifying Gram roundoff
-    # into spurious active electrons. This factors the same Gram matrix.
-    if w[-1] > 0 and w[0] <= np.sqrt(np.finfo(float).eps) * w[-1]:
-        x = delta if chol is None else chol.conj().T @ delta
-        _, sine, vh = np.linalg.svd(x, full_matrices=False)
-        return sine**2, vh.conj().T
-    return np.maximum(w[::-1], 0), v[:, ::-1]
+def _repair_promotions(m, v, b, cosine, w, cos_tol):
+    """Resolve near-unit weights inside their joint right singular subspace."""
+    k = int(np.sum(w > 1 - 1e-4))
+    # A user-supplied loose cutoff can include additional columns.
+    k = max(k, int(np.sum(cosine <= cos_tol)))
+    while 0 < k < len(w) and w[k - 1] - w[k] < 1e-3:
+        k += 1
+    if not k:
+        raise ValueError("Inconsistent occupied subspaces.")
+    rest = b[:, k:]
+    mc = m @ v[:, :k]
+    for _ in range(2):
+        mc -= rest @ (rest.conj().T @ mc)
+    # Work in complement coordinates so even zero singular vectors complete
+    # the holes there. Keep both sides of each small nonzero pair aligned.
+    basis = np.linalg.qr(rest, mode="complete")[0][:, len(w) - k :]
+    uc, sc, vhc = np.linalg.svd(basis.conj().T @ mc, full_matrices=False)
+    b[:, :k] = basis @ uc[:, ::-1]
+    v[:, :k] = v[:, :k] @ vhc.conj().T[:, ::-1]
+    cosine[:k] = sc[::-1]
+    return k
 
 
 def _pair(ref, td, apply, chol, tol, sin_tol, cos_tol):
@@ -74,38 +82,44 @@ def _pair(ref, td, apply, chol, tol, sin_tol, cos_tol):
     m = ref.conj().T @ apply(td)
     delta = td - ref @ m
     delta -= ref @ (ref.conj().T @ apply(delta))
-    w, v = _residual_modes(delta, apply, chol)
-    if not w[0] <= 1 + tol:
-        raise ValueError("Excitation weight exceeds one.")
-    w = np.minimum(w, 1)
+    x = delta if chol is None else chol.conj().T @ delta
+    u_x, sine, vh = np.linalg.svd(x, full_matrices=False)
+    v = vh.conj().T
     b = m @ v
     cosine = np.linalg.norm(b, axis=0)
     regular = cosine > cos_tol
     b[:, regular] /= cosine[regular]
-    if not regular.all():
-        # Left null space, including the case of a wholly promoted determinant.
-        b[:, ~regular] = np.linalg.svd(m)[0][:, regular.sum() :]
-    if _max(b.conj().T @ b - identity) > tol:
-        # Gram eigenvectors can mix near-complete promotions. Resolve these
-        # using M's right singular vectors, still measuring sine by residual.
-        # Restrict the repair to large excitations to preserve weak modes.
-        strong = w > 0.5
-        if not strong.any():
-            raise ValueError("Inconsistent occupied subspaces.")
-        u, singular, vh = np.linalg.svd(m)
-        count = strong.sum()
-        b[:, strong] = u[:, ::-1][:, :count]
-        cosine[strong] = singular[::-1][:count]
-        v[:, strong] = vh.conj().T[:, ::-1][:, :count]
-        d = delta @ v[:, strong]
-        w[strong] = np.minimum(np.sum(d.conj() * apply(d), axis=0).real, 1)
+    if not regular.all() or _max(b.conj().T @ b - identity) > tol:
+        k = _repair_promotions(m, v, b, cosine, sine**2, cos_tol)
         if _max(b.conj().T @ b - identity) > tol:
             raise ValueError("Unable to resolve orthonormal holes.")
+        # Reconstruct only the rotated, well-conditioned residual columns.
+        dc = delta @ v[:, :k]
+        xc = dc if chol is None else chol.conj().T @ dc
+        sine[:k] = np.linalg.norm(xc, axis=0)
+        np.divide(xc, sine[:k], out=u_x[:, :k], where=sine[:k] > sin_tol)
+    if not np.max(sine**2) <= 1 + tol:
+        raise ValueError("Excitation weight exceeds one.")
+    w = np.minimum(sine**2, 1)
+    cosine = np.minimum(cosine, 1)
     hole = ref @ b
-    sine = np.sqrt(w)
     active = sine > sin_tol
     electron = np.zeros_like(delta)
-    electron[:, active] = (delta @ v[:, active]) / sine[active]
+    if active.any():
+        # Using the left singular vectors avoids amplification by 1/sine.
+        e = u_x[:, active]
+        if chol is not None:
+            e = np.linalg.solve(chol.conj().T, e)
+        for _ in range(2):
+            e -= ref @ (ref.conj().T @ apply(e))
+        # Removing reference leakage from several very weak columns can
+        # couple them. Cholesky QR normalizes in order, strongest first.
+        gram = e.conj().T @ apply(e)
+        try:
+            lower = np.linalg.cholesky(gram)
+            electron[:, active] = np.linalg.solve(lower, e.conj().T).conj().T
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("Unable to normalize active electron DTOs.") from exc
     return dict(
         weights=w,
         cos_theta=cosine,
@@ -184,15 +198,16 @@ def analyze(
             raise ValueError("Reference and trajectory dimensions disagree.")
     if S is not None:
         S = _numeric(S, "basis overlap")
-        if S.ndim == 2 and S.shape == (nb, nb):
-            S = np.broadcast_to(S, (nk, nb, nb))
-        if S.shape != (nk, nb, nb) or _max(S - S.conj().swapaxes(-1, -2)) > ortho_tol:
+        if S.shape not in ((nb, nb), (nk, nb, nb)) or _max(S - S.conj().swapaxes(-1, -2)) > ortho_tol:
             raise ValueError("Expected Hermitian basis overlap with compatible shape.")
         S = (S + S.conj().swapaxes(-1, -2)) / 2
         try:
             chol = np.linalg.cholesky(S)
         except np.linalg.LinAlgError as exc:
             raise ValueError("Basis overlap must be positive definite.") from exc
+        if S.ndim == 2:
+            S = np.broadcast_to(S, (nk, nb, nb))
+            chol = np.broadcast_to(chol, S.shape)
     arrays = {}
     for k in range(nk):
 
