@@ -11,7 +11,6 @@ import unittest
 import warnings
 import zlib
 from contextlib import redirect_stdout
-from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -532,7 +531,6 @@ class LibBSEIOTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "norm differs"):
             ExcitonState.from_libbse(self.run, 0, 2, 3)
 
-    @unittest.skipUnless(find_spec("scipy"), "native ELSI reader requires SciPy")
     def test_elsi_norm_precision_and_raw_conjugation(self):
         amount = (1 + 1e-6) ** 0.5
         aims = self.root / "native"

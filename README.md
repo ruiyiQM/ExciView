@@ -7,7 +7,7 @@
 
 [Workflow](#workflow) &middot; [Capabilities](#capabilities) &middot; [Quick Start](#quick-start) &middot; [Examples](#examples) &middot; [Documentation](#documentation)
 
-Bethe–Salpeter equation (BSE) exciton wavefunction analysis for **FHI-aims** and **LibBSE** — from broadened optical spectra and reciprocal-space weights to coherent real-space conditional densities. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
+ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aims** and **LibBSE** BSE calculations and experimental **[ABACUS BSE/LR-TDDFT](docs/abacus.md)** workflows. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://ruiyiqm.github.io/ExciView/assets/v2/lif-conditional-hero-dark.png" />
@@ -25,19 +25,22 @@ Bethe–Salpeter equation (BSE) exciton wavefunction analysis for **FHI-aims** a
   <img src="docs/assets/workflow-light.svg" alt="ExciView workflow from FHI-aims and HGAQ/LibBSE to spectra, weights, average densities, and conditional density" width="100%" />
 </picture>
 
+The diagram shows the FHI-aims and LibBSE paths. For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitude shards. Use complex Bloch cubes for real-space fields or evaluate numerical atomic orbitals (NAOs) directly from KS coefficients and radial tables with [Route 2](docs/abacus.md#direct-numerical-atomic-orbitals).
+
 ## Capabilities
 
 - **Absorption spectra** — Broadened ε₂ CSV spectra from FHI-aims ELSI TDA transition dipoles (`exciview-spectrum`).
-- **Reciprocal-space weights & reports** — k-point and band marginals, dominant transitions, and JSON/NPZ state bundles from ELSI or LibBSE TDA (`exciview-report`, menu 5).
-- **Mulliken projections** — Retained-mass-normalized atomic and orbital populations from FHI-aims outputs (menus 1–2).
-- **Average densities** — Incoherent hole and electron `.cube` volumes from matched `eigenstate_density` grids (menus 3–4).
+- **Reciprocal-space weights & reports** — k-point and band marginals, dominant transitions, and JSON/NPZ state bundles from ELSI or LibBSE TDA (`exciview-report`). Menu 5 also shows reciprocal statistics for ABACUS LR TDA.
+- **Mulliken projections** — Retained-mass-normalized atomic and orbital populations from FHI-aims or ABACUS outputs (menu 2).
+- **Average densities** — Incoherent hole and electron `.cube` volumes from FHI-aims `eigenstate_density` grids, ABACUS cubes or NAOs (menu 4).
+- **[Natural transition orbitals](#natural-transition-orbitals)** — Per-k pair weights, coherent marginals and selected pair densities across scalar TDA sources (`exciview-nto`).
 - **Conditional density & LibBSE import** — Coherent fixed-hole or fixed-electron 3D FFT `.npz` / `.cube` densities and validated MPI rank import for TDA and Full-BSE `(X, Y)` amplitudes (`exciview-conditional`, `exciview-import-libbse`, menus 6–7).
 
-Menus **1–5** accept TDA inputs only; conditional density supports both TDA and Full-BSE `(X, Y)` amplitudes using native-gauge scalar orbital cubes ([data contract](docs/data-contract.md)).
+Menus **1–5** require TDA. LibBSE Full-BSE supports conditional density with native-gauge scalar cubes. ABACUS LR full X/Y amplitudes are for inspection only. Route 2 requires scalar TDA and a full, unshifted uniform k-mesh. See the [data contract](docs/data-contract.md).
 
 ## Quick Start
 
-Install ExciView (Python ≥ 3.9), run the offline rock-salt LiF Full-BSE conditional density example, and verify the test suite:
+Install the NumPy core with Python ≥ 3.9 from a checkout and run the offline LiF Full-BSE example. The installed package and source distribution exclude examples and tests.
 
 ```sh
 python -m pip install .
@@ -48,8 +51,13 @@ exciview-conditional run \
   --states 0 1 2 --fix hole --atom 2 --offset 0.25 0 0 \
   --spin singlet --bse-mode full --v-start 4 --c-start 7 \
   --output-prefix /tmp/lif-conditional --write-cube --crop-cells 2 2 2
+```
 
-python -m unittest discover -s tests
+Run the full regression suite from the repository root with ASE and SciPy installed.
+
+```sh
+python -m pip install -e ".[full]"
+python -m unittest discover -s tests -v
 ```
 
 <details>
@@ -73,8 +81,9 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 ## Natural transition orbitals
 
 For a scalar TDA state, factor the canonical transition matrix at each k
-point. State, k and pair indices start at zero. Use a FHI-aims run, a
-LibBSE run or a LibBSE NPZ archive.
+point. State, k and pair indices start at zero. Use an FHI-aims ELSI run, a LibBSE directory or NPZ archive,
+or [native ABACUS LR-TDDFT or internal BSE output](docs/abacus.md#native-lr-tddft-and-internal-bse)
+with `--producer abacus-lr`.
 
 ```sh
 exciview-nto run --source RUN --state 1 --output-prefix out/s1
@@ -103,6 +112,7 @@ Bohr⁻³. The Python API in `exciview.analysis.nto` returns densities in Å⁻�
 
 ## Documentation
 
+- [ABACUS BSE/LR-TDDFT, staging and direct NAO evaluation](docs/abacus.md)
 - [Periodic BSE workflow & orbital export](docs/periodic-bse-workflow.md)
 - [Data contract, units & schemas](docs/data-contract.md)
 - [Examples index](examples/README.md) &middot; [Release history](CHANGELOG.md)

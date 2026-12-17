@@ -2,6 +2,9 @@
 
 Schema version: **1**. ExciView fails closed when a required fact is absent or inconsistent.
 
+See the [validation manifest schema](../validation/manifest-v1.schema.json)
+and [result schema](../validation/result-v1.schema.json).
+
 ## Supported calculation
 
 - periodic, spin-unpolarized, Tamm--Dancoff BSE;
@@ -13,6 +16,12 @@ Schema version: **1**. ExciView fails closed when a required fact is absent or i
 These requirements apply to the native FHI-aims TDA workflow. The conditional
 analysis also accepts LibBSE Full-BSE and molecular Γ-only sources. Both
 workflows reject shifted or irreducible meshes, SOC, and spin polarization.
+
+For [ABACUS LR-TDDFT and internal BSE](abacus.md#native-lr-tddft-and-internal-bse),
+raw Full-BSE X/Y amplitudes are available for inspection only. Internal BSE
+TDA projections and fields require a separate `first_k` → `native` conversion
+with matching KS coefficients. Ordinary LR uses the native phase convention,
+which has synthetic test coverage only.
 
 ## Required run files
 
@@ -46,6 +55,10 @@ Primary implementation references:
 `Eigenvalue(eV), Real(S_x), Imag(S_x), Abs(S_x), ... y ..., ... z ...`.
 
 ExciView validates every magnitude against the complex components and exports the raw complex `S` and `|S|²`. The dielectric spectrum uses explicit broadening, width, axis, k-point count and cell volume. Gaussian broadening follows the official periodic-BSE tutorial.
+
+The dielectric prefactor follows the tutorial’s Python implementation.
+Its displayed equation differs by a factor of four, so the code convention
+does not establish a unique absolute normalization.
 
 Lorentz broadening uses a causal, odd-symmetric kernel. For each positive excitation energy `E`, it subtracts the Lorentzian centered at `−E` from the one centered at `+E`, with half-width `γ`. The spectrum vanishes at zero frequency and is nonnegative at positive frequencies. Each transition retains a fraction `(2/π) arctan(E/γ)` of its Gaussian spectral weight when integrated over positive frequencies. This tends to unity as `γ` tends to zero and removes the historical tutorial formula's `1/γ` divergence in integrated weight.
 
@@ -164,6 +177,7 @@ that previously used the old pin.
 - `tests/fixtures/synthetic_periodic/` is the tiny machine-only format/indexing/fail-closed fixture; its constant cube fields are not visualization examples.
 - `examples/mulliken/` and `examples/average_density/` are independently authored synthetic MgO workflow examples with expected outputs. They are redistributable but are not FHI-aims output or physical benchmark data.
 - `examples/conditional_density/` contains the committed 2 × 2 × 2 ETH Euler rock-salt LiF calculation (FHI-aims `libBSE_develop` native G₀W₀ exports and complex Bloch orbital cubes, upstream `HGAQ/LibBSE` TDA and Full-BSE amplitudes, and ExciView fixed-hole conditional-density reference outputs; see [examples/conditional_density/README.md](../examples/conditional_density/README.md)).
-- `validation/si-777-1v1c-average-density.json` hash-pins the real Euler BSE/cube/Mulliken golden artifact. The artifact remains controlled storage because the FHI-aims academic agreement does not expressly grant redistribution rights for generated outputs.
+- The [Si ELSI manifest](../validation/si-777-1v1c.json) checks indexing and normalization for a separate run.
+- The [Si average-density manifest](../validation/si-777-1v1c-average-density.json) hash-pins the real Euler BSE/cube/Mulliken golden artifact. The artifact remains controlled storage because the FHI-aims academic agreement does not expressly grant redistribution rights for generated outputs.
 
 ExciView code, the machine-only synthetic fixture (`tests/fixtures/synthetic_periodic/`), and the independently authored synthetic MgO examples (`examples/mulliken/`, `examples/average_density/`) use the OSI-approved BSD 3-Clause License; that license does not relicense FHI-aims, LibBSE, or their generated artifacts (including the committed `examples/conditional_density/input/` calculation files). No FHI-aims-derived raw artifact is labeled publicly redistributable under the BSD 3-Clause License without written licensor guidance.

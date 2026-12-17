@@ -1,6 +1,6 @@
 # Periodic FHI-aims BSE workflow
 
-The native FHI-aims workflow uses spin-unpolarized TDA BSE on a full, unshifted regular k-grid. Reports also support LibBSE TDA directories and NPZ archives. Conditional density also supports LibBSE Full-BSE amplitudes.
+The native FHI-aims workflow uses spin-unpolarized TDA BSE on a full, unshifted regular k-grid. Reports also support LibBSE TDA directories and NPZ archives. Conditional density also supports LibBSE Full-BSE amplitudes. For native LR shards, internal BSE and direct orbital evaluation, see the [ABACUS workflow](abacus.md).
 
 ## 1. Prepare one complete run directory
 
@@ -148,6 +148,8 @@ Large run files should remain in controlled storage. Commit a small schema-versi
 exciview-validate RUN_DIRECTORY validation/MANIFEST.json --json
 ```
 
+Replace `validation/MANIFEST.json` with the manifest for that exact run.
+The [data contract](data-contract.md) links the version 1 schemas and Si examples.
 The JSON result uses schema version 1. The machine-only contract fixture is in
 `tests/fixtures/synthetic_periodic/`. The runnable examples cover synthetic MgO
 Mulliken populations and average densities, and conditional electron density

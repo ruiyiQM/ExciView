@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "exciview"
-version = "0.3.1"
-description = "BSE Wavefunction Analysis Tools for FHI-aims"
+version = "0.4.0"
+description = "Exciton and natural transition orbital analysis for FHI-aims, LibBSE, and ABACUS BSE/LR-TDDFT workflows"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.9"
@@ -32,7 +32,10 @@ scipy = ["scipy"]
 full = ["scipy", "ase"]
 
 [project.urls]
+Homepage = "https://github.com/ruiyiQM/ExciView#readme"
 Repository = "https://github.com/ruiyiQM/ExciView"
+Documentation = "https://github.com/ruiyiQM/ExciView/tree/main/docs"
+Changelog = "https://github.com/ruiyiQM/ExciView/blob/main/CHANGELOG.md"
 
 [project.scripts]
 exciview = "exciview.main:main"
