@@ -72,4 +72,4 @@ Before optional renormalization, `raw_squared_integral` is $\sum A^2\Delta V/\Om
 
 ## Benzene verification
 
-Follow the [PySCF example](../examples/dto_benzene/README.md) to generate two weak optical kicks, a moving bare-proton trajectory, input and output archives and final hole/electron density cubes. The [local validation record](../validation/dto-benzene.json) gives numerical checks for this short fixed-basis calculation. Plane-wave continuum stopping remains deferred.
+Follow the [PySCF example](../examples/dto_benzene/README.md) to generate two weak optical kicks, a moving bare-proton trajectory, input and output archives and final hole/electron density cubes. The [local validation record](../validation/dto-benzene.json) gives numerical checks for this short fixed-basis calculation. The [DTO tutorial](tutorials/dto.md) covers QBACH benzene-plus-proton log and cube import, including 1/Ω and cos²θ normalization verified against plane-wave runs.

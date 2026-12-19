@@ -10,9 +10,16 @@ and writes versioned assets under ``assets/v2/``.
 from __future__ import annotations
 
 import argparse
+import ast
+from html import escape
 from itertools import product
 from pathlib import Path
+import re
 import shutil
+from string import Template
+from urllib.parse import urljoin
+
+import markdown
 
 import matplotlib
 
@@ -350,17 +357,61 @@ def render_hero(
     plt.close(fig)
 
 
-def write_landing_page(out_dir: Path) -> None:
-    """Write the static GitHub Pages showcase landing page (Swiss Grid x Split Hero)."""
-    html = """<!DOCTYPE html>
+def read_version(repo_root: Path) -> str:
+    """Read the literal version without importing the scientific package on Pages."""
+    source = (repo_root / "exciview" / "__init__.py").read_text(encoding="utf-8")
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets
+        ):
+            value = ast.literal_eval(node.value)
+            if isinstance(value, str):
+                return value
+    raise ValueError("Expected a literal __version__ in exciview/__init__.py")
+
+
+TUTORIALS = ("dto", "average-density")
+
+
+def tutorial_href(href: str) -> str:
+    """Keep sibling navigation local and resolve manual links against GitHub."""
+    page, _, fragment = href.partition("#")
+    if not page:
+        return href
+    if page in {f"{name}.md" for name in TUTORIALS}:
+        return page[:-3] + ".html" + ("#" + fragment if fragment else "")
+    return urljoin("https://github.com/ruiyiQM/ExciView/blob/main/docs/tutorials/", href)
+
+
+def render_tutorial(source: str) -> str:
+    # SuperFences handles fenced code nested under the drafts' three-space list indents.
+    html = markdown.markdown(
+        source,
+        tab_length=3,
+        extensions=["pymdownx.superfences", "tables", "toc", "pymdownx.arithmatex"],
+        extension_configs={
+            "pymdownx.arithmatex": {
+                "generic": True,
+                "tex_inline_wrap": ["$", "$"],
+                "tex_block_wrap": ["$$", "$$"],
+            },
+        },
+    )
+    html = re.sub(r'<a href="([^"]+)"', lambda m: f'<a href="{tutorial_href(m[1])}"', html)
+    return html.replace("<table>", '<div class="table-scroll"><table>').replace(
+        "</table>", "</table></div>"
+    )
+
+
+PAGE_HEADER = Template("""<!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ExciView — BSE Exciton Wavefunction Analysis</title>
-  <meta name="description" content="Post-processing and real-space exciton wavefunction analysis for periodic Bethe-Salpeter equation calculations across FHI-aims, HGAQ/LibBSE, and ABACUS.">
-  <link rel="canonical" href="https://ruiyiqm.github.io/ExciView/">
-  <link rel="icon" type="image/svg+xml" href="assets/v2/exciview-emblem.svg">
+  <title>$title</title>
+  <meta name="description" content="ExciView tutorials and tools for periodic BSE excitons, natural transition orbitals, and real-time TDDFT dynamical transition orbitals.">
+  <link rel="canonical" href="https://ruiyiqm.github.io/ExciView/$path">
+  <link rel="icon" type="image/svg+xml" href="${prefix}assets/v2/exciview-emblem.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
@@ -372,6 +423,10 @@ def write_landing_page(out_dir: Path) -> None:
       document.documentElement.setAttribute("data-theme", saved || (prefersDark ? "dark" : "light"));
     })();
   </script>
+  <script>
+    window.MathJax = { tex: { inlineMath: [["$$", "$$"]], displayMath: [["$$$$", "$$$$"]] } };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
   <style>
     :root {
       color-scheme: light dark;
@@ -455,12 +510,16 @@ def write_landing_page(out_dir: Path) -> None:
       letter-spacing: 0.04em;
     }
     .topbar-brand {
+      color: inherit;
+      text-decoration: none;
       display: inline-flex;
       align-items: center;
       gap: 0.5rem;
       font-weight: 500;
     }
+    .topbar-brand img { flex-shrink: 0; }
     .topbar-nav {
+      white-space: nowrap;
       display: flex;
       align-items: center;
       gap: 1.15rem;
@@ -471,7 +530,16 @@ def write_landing_page(out_dir: Path) -> None:
       text-decoration: none;
     }
     .topbar-nav a:hover { color: var(--fg); }
-    @media (max-width: 760px) { .topbar-nav a { display: none; } }
+    @media (max-width: 1000px) {
+      .topbar { flex-wrap: wrap; }
+      .topbar-nav { gap: 0.75rem; }
+    }
+    @media (max-width: 760px) {
+      .topbar { flex-wrap: nowrap; font-size: 0.67rem; }
+      .topbar-brand { text-wrap: balance; }
+      .topbar-nav { flex-wrap: nowrap; }
+      .topbar-nav a { display: none; }
+    }
 
     .theme-btn {
       appearance: none;
@@ -514,7 +582,6 @@ def write_landing_page(out_dir: Path) -> None:
       font-size: 1.02rem;
       color: var(--fg-muted);
       margin: 0 0 1.5rem;
-      max-width: 540px;
     }
     .actions {
       display: flex;
@@ -540,8 +607,14 @@ def write_landing_page(out_dir: Path) -> None:
     .btn-ghost { background: transparent; color: var(--fg); border: 1px solid var(--border-strong); }
     .btn-ghost:hover { border-color: var(--cobalt); color: var(--cobalt); }
 
+    @media (max-width: 480px) {
+      .actions { gap: 0.4rem; }
+      .actions .btn { font-size: 0.8rem; padding: 0.55rem 0.6rem; }
+    }
+
     .cli-bar {
-      display: inline-flex;
+      display: flex;
+      width: 100%;
       align-items: center;
       gap: 0.65rem;
       font-family: var(--font-mono);
@@ -554,7 +627,7 @@ def write_landing_page(out_dir: Path) -> None:
       max-width: 100%;
     }
     .cli-bar .prompt { color: var(--amber); font-weight: 600; user-select: none; }
-    .cli-bar .cmd-text { overflow-x: auto; white-space: nowrap; }
+    .cli-bar .cmd-text { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; }
     .copy-btn {
       appearance: none;
       border: 1px solid var(--rule);
@@ -600,9 +673,9 @@ def write_landing_page(out_dir: Path) -> None:
       border-right: 1px solid var(--rule);
     }
     .spec-cell:first-child { padding-left: 0; }
-    .spec-cell:last-child { border-right: none; }
+    .spec-cell:last-child { padding-right: 0; border-right: none; }
     @media (max-width: 760px) {
-      .spec-cell:nth-child(2n) { border-right: none; }
+      .spec-cell:nth-child(2n) { padding-right: 0; border-right: none; }
       .spec-cell:nth-child(odd) { padding-left: 0; }
       .spec-cell:nth-child(n+3) { border-top: 1px solid var(--rule); }
     }
@@ -622,13 +695,20 @@ def write_landing_page(out_dir: Path) -> None:
 
     .section-row {
       display: grid;
-      grid-template-columns: 235px 1fr;
-      gap: 2.4rem;
+      grid-template-columns: 1fr 3fr;
+      gap: 0;
       padding: 2.8rem 0;
       border-bottom: 1px solid var(--rule);
     }
-    @media (max-width: 840px) { .section-row { grid-template-columns: 1fr; gap: 1.2rem; padding: 2.2rem 0; } }
+    .hero > *, .section-row > *, .modules-grid > *, .ref-item > * { min-width: 0; }
+    @media (min-width: 861px) {
+      .section-row > :first-child { padding-right: 1.5rem; }
+      .section-row > :last-child { margin-left: 1rem; }
+    }
+    @media (max-width: 860px) { .section-row { grid-template-columns: 1fr; gap: 1.2rem; padding: 2.2rem 0; } }
     .section-title {
+      text-align: left;
+      text-wrap: balance;
       font-size: 1.28rem;
       font-weight: 600;
       margin: 0;
@@ -636,6 +716,8 @@ def write_landing_page(out_dir: Path) -> None:
       letter-spacing: -0.015em;
     }
     .section-note {
+      text-align: left;
+      text-wrap: pretty;
       font-size: 0.85rem;
       color: var(--fg-muted);
       margin: 0.65rem 0 0;
@@ -675,6 +757,69 @@ def write_landing_page(out_dir: Path) -> None:
       color: var(--fg-muted);
     }
 
+    .hero-lead, .module p, .method-prose, .ref-body p, .tutorial-prose p, .tutorial-prose li {
+      text-align: justify;
+      text-justify: inter-word;
+      -webkit-hyphens: auto;
+      hyphens: auto;
+    }
+    .module p code, .method-prose code, .tutorial-prose :not(pre) > code {
+      font-size: 0.84em;
+      overflow-wrap: break-word;
+      hyphens: none;
+    }
+    #tutorials .module { display: flex; flex-direction: column; align-items: flex-start; }
+    #tutorials .module p { margin-bottom: 1rem; }
+    #tutorials .btn { margin-top: auto; }
+
+    .tutorial-prose {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 3rem 0;
+      line-height: 1.75;
+      overflow-wrap: anywhere;
+    }
+    .tutorial-prose :is(h1, h2, h3) { line-height: 1.25; text-wrap: balance; }
+    .tutorial-prose h1 { font-size: clamp(2rem, 4vw, 2.8rem); margin: 0 0 1.5rem; }
+    .tutorial-prose h2 { color: var(--cobalt); margin: 0 0 1rem; }
+    .tutorial-prose h3 { margin: 2rem 0 0.8rem; }
+    .tutorial-prose a { color: var(--cobalt); text-underline-offset: 0.2em; }
+    .tutorial-prose hr { border: none; border-top: 1px solid var(--rule); margin: 2.5rem 0; }
+    .tutorial-prose blockquote {
+      background: var(--cobalt-soft);
+      border-left: 3px solid var(--cobalt);
+      margin: 1.5rem 0;
+      padding: 0.25rem 1.2rem;
+    }
+    .tutorial-prose :is(ol, ul) { padding-left: 1.45rem; }
+    .tutorial-prose li { margin: 0.55rem 0; }
+    .tutorial-prose li::marker { color: var(--amber); font-weight: 600; }
+    .tutorial-prose :not(pre) > code { background: var(--bg-subtle); color: var(--cobalt); }
+    .tutorial-prose :is(pre, .table-scroll, div.arithmatex) { margin: 1.5rem 0; overflow-x: auto; }
+    .tutorial-prose table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--bg);
+      font-size: 0.88rem;
+      line-height: 1.5;
+      overflow-wrap: normal;
+    }
+    .tutorial-prose th, .tutorial-prose td {
+      border: 1px solid var(--rule);
+      padding: 0.7rem;
+      text-align: left;
+      vertical-align: top;
+      min-width: 8rem;
+    }
+    .tutorial-prose th { background: var(--cobalt-soft); color: var(--cobalt); }
+    .tutorial-prose div.arithmatex { color: var(--cobalt); }
+    .tutorial-prose mjx-container[display="true"] { min-width: max-content; }
+    .tutorial-prose span.arithmatex { white-space: nowrap; }
+    @media (max-width: 640px) {
+      .tutorial-prose { padding: 2rem 0; }
+      .tutorial-prose div.arithmatex { margin: 1rem 0; }
+    }
+
     .tabs {
       display: flex;
       gap: 0.4rem;
@@ -700,7 +845,7 @@ def write_landing_page(out_dir: Path) -> None:
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
 
-    .code-block {
+    .code-block, .tutorial-prose pre {
       margin: 0;
       padding: 1.1rem 1.25rem;
       border-radius: 3px;
@@ -715,13 +860,12 @@ def write_landing_page(out_dir: Path) -> None:
     .code-block .kw { color: #60a5fa; }
     .code-block .fl { color: #93c5fd; }
     .code-block .val { color: #fdba74; }
-    .code-block .cm { color: #64748b; }
+    .code-block .cm { color: #94a3b8; }
 
     .method-prose {
       margin: 0 0 1.4rem;
       font-size: 0.92rem;
       color: var(--fg-muted);
-      max-width: 720px;
     }
     .ref-list {
       list-style: none;
@@ -775,6 +919,28 @@ def write_landing_page(out_dir: Path) -> None:
 </head>
 <body>
 
+  <div class="container">
+    <nav class="topbar" aria-label="Primary">
+      <a class="topbar-brand" href="${prefix}index.html">
+        <img src="${prefix}assets/v2/exciview-emblem.svg" width="20" height="20" alt="">
+        <span>EXCIVIEW &mdash; EXCITON &amp; DTO ANALYSIS</span>
+      </a>
+      <div class="topbar-nav">
+        <a href="$home#flow">01 FLOW</a>
+        <a href="$home#modules">02 MODULES</a>
+        <a href="$home#quickstart">03 CLI</a>
+        <a href="$home#tutorials">04 TUTORIALS</a>
+        <a href="$home#references">05 METHOD</a>
+        <a href="https://github.com/ruiyiQM/ExciView/blob/main/docs/README.md">DOCS &#8599;</a>
+        <strong style="color:var(--cobalt)">$release</strong>
+        <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color theme">&#9728; / &#9790;</button>
+      </div>
+    </nav>
+
+""")
+
+
+LANDING_PAGE = r"""
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="f4-wm" viewBox="0 0 256 56">
@@ -798,36 +964,19 @@ def write_landing_page(out_dir: Path) -> None:
     </defs>
   </svg>
 
-  <div class="container">
-    <nav class="topbar" aria-label="Primary">
-      <span class="topbar-brand">
-        <img src="assets/v2/exciview-emblem.svg" width="20" height="20" alt="">
-        <span>EXCIVIEW &mdash; BSE EXCITON ANALYSIS</span>
-      </span>
-      <div class="topbar-nav">
-        <a href="#flow">01 FLOW</a>
-        <a href="#modules">02 MODULES</a>
-        <a href="#quickstart">03 CLI</a>
-        <a href="#references">04 METHOD</a>
-        <a href="https://github.com/ruiyiQM/ExciView/blob/main/docs/README.md">DOCS &#8599;</a>
-        <strong style="color:var(--cobalt)">v0.5.0</strong>
-        <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color theme">&#9728; / &#9790;</button>
-      </div>
-    </nav>
-
     <header class="hero">
       <div>
-        <div class="kicker">PERIODIC BSE &middot; NTO &middot; REAL-SPACE EXCITONS</div>
+        <div class="kicker">PERIODIC BSE &middot; NTO &middot; REAL-TIME DTO</div>
         <h1 class="hero-title">
           <svg class="wm-svg" viewBox="0 0 256 56" role="img" aria-label="ExciView"><use href="#f4-wm"/></svg>
         </h1>
         <p class="hero-lead">
-          Post-processing and real-space wavefunction analysis for periodic Bethe&ndash;Salpeter equation calculations across <strong>FHI-aims</strong>, <strong>HGAQ/LibBSE</strong>, and experimental <strong>ABACUS</strong> workflows.
+          Analyze periodic BSE exciton wavefunctions from <strong>FHI-aims</strong>, <strong>HGAQ/LibBSE</strong>, and experimental <strong>ABACUS</strong> workflows. Follow electronic excitations in real time with dynamical transition orbitals (DTOs) from <strong>PySCF</strong> and <strong>QBACH</strong> TDDFT trajectories.
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/ruiyiQM/ExciView">GitHub Repository &#8599;</a>
+          <a class="btn btn-ghost" href="#tutorials">Tutorials</a>
           <a class="btn btn-ghost" href="https://github.com/ruiyiQM/ExciView/blob/main/docs/README.md">User Manual</a>
-          <a class="btn btn-ghost" href="https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis">LibBSE Workflow</a>
         </div>
         <div class="cli-bar">
           <span class="prompt">$</span>
@@ -847,8 +996,8 @@ def write_landing_page(out_dir: Path) -> None:
     </header>
 
     <div class="spec-strip">
-      <div class="spec-cell"><small>Release</small><strong>v0.5.0 &middot; <span style="white-space:nowrap">BSD-3-Clause</span></strong></div>
-      <div class="spec-cell"><small>Backends</small><strong>FHI-aims &middot; LibBSE &middot; ABACUS</strong></div>
+      <div class="spec-cell"><small>Release</small><strong>@RELEASE@ &middot; <span style="white-space:nowrap">BSD-3-Clause</span></strong></div>
+      <div class="spec-cell"><small>Backends</small><strong>FHI-aims &middot; LibBSE &middot; QBACH &middot; ABACUS</strong></div>
       <div class="spec-cell"><small>Core Runtime</small><strong>Python &ge; 3.9 &middot; NumPy</strong></div>
       <div class="spec-cell"><small>Upstream</small><strong>HGAQ/LibBSE tools/ExciView</strong></div>
     </div>
@@ -858,7 +1007,7 @@ def write_landing_page(out_dir: Path) -> None:
         <div class="kicker" style="margin-bottom:0.4rem">01 / DATA FLOW</div>
         <h2 class="section-title">Unified Pipeline from Backends to Fields</h2>
         <p class="section-note">
-          Reads native FHI-aims ELSI matrices, LibBSE MPI rank shards (TDA &amp; Full-BSE), and experimental ABACUS LR/BSE outputs with Bloch cubes or direct NAOs.
+          The diagram shows the periodic BSE and LR-TDDFT workflow for FHI-aims, LibBSE, and ABACUS. For real-time occupied-orbital trajectories and QBACH logs, use <code>exciview-dto</code>.
         </p>
       </div>
       <div class="frame-box">
@@ -884,14 +1033,24 @@ def write_landing_page(out_dir: Path) -> None:
           <p>Canonical per-k transition SVD, participation ratios, tied-subspace tracking, coherent marginals, and real-space pair fields via <code>exciview-nto</code>.</p>
         </div>
         <div class="module">
+          <div class="module-eq">$X = L^\dagger(T - RM) = U\,\mathrm{diag}(\sin\theta)\,V^\dagger$</div>
+          <h3>Dynamical Transition Orbitals (DTOs)</h3>
+          <p>Resolve principal angles by residual SVD from occupied-orbital NPZ trajectories. Use <code>exciview-dto</code> for read-only import of plane-wave QBACH logs and cubes.</p>
+        </div>
+        <div class="module">
+          <div class="module-eq">$w(k,v,c) = (|X|^2 + |Y|^2) / N_+$</div>
+          <h3>Average Hole &amp; Electron Densities</h3>
+          <p>Sum incoherent band densities into <code>.cube</code> files normalized by retained mass. Use FHI-aims or LibBSE TDA weights, or unrelaxed LibBSE Full-BSE attachment and detachment weights introduced in v0.5.0.</p>
+        </div>
+        <div class="module">
           <div class="module-eq">w(k, v, c) &middot; Mulliken Projections</div>
-          <h3>Reciprocal Weights &amp; Projections</h3>
+          <h3>Reciprocal Weights &amp; Mulliken Projections</h3>
           <p>Brillouin-zone and band marginals, dominant electron&ndash;hole transitions, and JSON/NPZ bundles via <code>exciview-report</code>, plus retained-mass atomic projections via interactive <code>exciview</code>.</p>
         </div>
         <div class="module">
           <div class="module-eq">&epsilon;&#8322;(&omega;) &middot; Lorentzian / Gaussian</div>
-          <h3>Optical Spectra &amp; Average Densities</h3>
-          <p>Broadened absorption spectra CSVs from ELSI transition dipoles (<code>exciview-spectrum</code>) alongside incoherent hole and electron volumetric cubes.</p>
+          <h3>Optical Absorption Spectra</h3>
+          <p>Generate absorption spectra from ELSI transition dipoles with <code>exciview-spectrum</code>. Choose Lorentzian or Gaussian broadening and export the spectrum as CSV.</p>
         </div>
       </div>
     </section>
@@ -906,14 +1065,15 @@ def write_landing_page(out_dir: Path) -> None:
           <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="cond">Conditional Density (LiF)</button>
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="nto">Natural Transition Orbitals</button>
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="elsi">FHI-aims ELSI</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="dto">DTO (Real-Time / QBACH)</button>
         </div>
         <div class="tab-panel active" role="tabpanel" data-panel="cond">
 <pre class="code-block"><span class="cm"># Run offline rock-salt LiF Full-BSE conditional density from a source checkout</span>
-<span class="kw">exciview-conditional</span> run \\
-  <span class="fl">--source</span> examples/conditional_density/input \\
-  <span class="fl">--orbitals</span> examples/conditional_density/input/aims_export \\
-  <span class="fl">--states</span> <span class="val">0 1 2</span> <span class="fl">--fix</span> hole <span class="fl">--atom</span> <span class="val">2</span> <span class="fl">--offset</span> <span class="val">0.25 0 0</span> \\
-  <span class="fl">--spin</span> singlet <span class="fl">--bse-mode</span> full <span class="fl">--v-start</span> <span class="val">4</span> <span class="fl">--c-start</span> <span class="val">7</span> \\
+<span class="kw">exciview-conditional</span> run \
+  <span class="fl">--source</span> examples/conditional_density/input \
+  <span class="fl">--orbitals</span> examples/conditional_density/input/aims_export \
+  <span class="fl">--states</span> <span class="val">0 1 2</span> <span class="fl">--fix</span> hole <span class="fl">--atom</span> <span class="val">2</span> <span class="fl">--offset</span> <span class="val">0.25 0 0</span> \
+  <span class="fl">--spin</span> singlet <span class="fl">--bse-mode</span> full <span class="fl">--v-start</span> <span class="val">4</span> <span class="fl">--c-start</span> <span class="val">7</span> \
   <span class="fl">--output-prefix</span> /tmp/lif-conditional <span class="fl">--write-cube</span> <span class="fl">--crop-cells</span> <span class="val">2 2 2</span></pre>
         </div>
         <div class="tab-panel" role="tabpanel" data-panel="nto">
@@ -924,21 +1084,47 @@ def write_landing_page(out_dir: Path) -> None:
         <div class="tab-panel" role="tabpanel" data-panel="elsi">
 <pre class="code-block"><span class="cm"># Reciprocal-space report and broadened optical absorption spectrum</span>
 <span class="kw">exciview-report</span> aims_run 0 out/state-0 <span class="fl">--retained-mass</span> <span class="val">0.99</span>
-<span class="kw">exciview-spectrum</span> aims_run out/spectrum.csv \\
-  <span class="fl">--broadening</span> lorentzian <span class="fl">--width</span> <span class="val">0.20</span> \\
+<span class="kw">exciview-spectrum</span> aims_run out/spectrum.csv \
+  <span class="fl">--broadening</span> lorentzian <span class="fl">--width</span> <span class="val">0.20</span> \
   <span class="fl">--energy-min</span> <span class="val">0</span> <span class="fl">--energy-max</span> <span class="val">10</span> <span class="fl">--step</span> <span class="val">0.01</span> <span class="fl">--axis</span> x</pre>
+        </div>
+        <div class="tab-panel" role="tabpanel" data-panel="dto">
+<pre class="code-block"><span class="cm"># Track modes across selected frames of an occupied-orbital trajectory</span>
+<span class="kw">exciview-dto</span> run --source proton.npz --frames 0 20 40 --track-modes --output-prefix out/selected
+
+<span class="cm"># Import QBACH stdout and convert modulus cubes to bohr^-3 densities</span>
+<span class="kw">exciview-dto</span> import-qbach --log qbach.out --cubes-dir cubes --write-density-cubes --output-prefix out/qbach</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="tutorials" class="section-row">
+      <div>
+        <div class="kicker" style="margin-bottom:0.4rem">04 / TUTORIALS</div>
+        <h2 class="section-title">Hands-on Workflows</h2>
+      </div>
+      <div class="modules-grid">
+        <div class="module">
+          <h3>Real-Time Dynamical Transition Orbitals (DTOs)</h3>
+          <p>Verify weak kicks and a proton pass in PySCF benzene. See how residual SVD avoids overlap cancellation, apply 1/Ω and cos²θ normalization to plane-wave QBACH cubes, and inspect the densities in VESTA.</p>
+          <a class="btn btn-ghost" href="tutorials/dto.html">Read the DTO tutorial &rarr;</a>
+        </div>
+        <div class="module">
+          <h3>Average Exciton Hole &amp; Electron Densities</h3>
+          <p>Start with offline MgO, then export FHI-aims <code>eigenstate_density</code> cubes for FHI-aims or LibBSE. Compare TDA and v0.5.0 Full-BSE unrelaxed weights and set up VESTA for bohr⁻³ or Å⁻³.</p>
+          <a class="btn btn-ghost" href="tutorials/average-density.html">Read the average-density tutorial &rarr;</a>
         </div>
       </div>
     </section>
 
     <section id="references" class="section-row" style="border-bottom:none">
       <div>
-        <div class="kicker" style="margin-bottom:0.4rem">04 / METHOD &amp; REFERENCES</div>
+        <div class="kicker" style="margin-bottom:0.4rem">05 / METHOD &amp; REFERENCES</div>
         <h2 class="section-title">Methodology &amp; Related Work</h2>
       </div>
       <div>
         <p class="method-prose">
-          ExciView operates directly on converged periodic Bethe&ndash;Salpeter equation and LR-TDDFT two-particle amplitudes&mdash;both Tamm&ndash;Dancoff eigenvectors <em>A<sup>S</sup><sub>vc<strong>k</strong></sub></em> and Full-BSE resonant/antiresonant pairs (<em>X, Y</em>)&mdash;without re-solving the electronic structure. Fixing the hole (or electron) coordinate on a periodic lattice reconstructs the coherent real-space conditional density &rho;<sub>e</sub>(<strong>r</strong><sub>e</sub> | <strong>r</strong><sub>h</sub>) via 3D FFT while preserving Bloch phase coherence across bands and <strong>k</strong>-points; per-<strong>k</strong> singular value decomposition of the transition matrix yields compact natural transition orbital pairs alongside Mulliken and Brillouin-zone decompositions.
+          ExciView operates directly on converged periodic Bethe&ndash;Salpeter equation and LR-TDDFT two-particle amplitudes&mdash;both Tamm&ndash;Dancoff eigenvectors <em>A<sup>S</sup><sub>vc<strong>k</strong></sub></em> and Full-BSE resonant/antiresonant pairs (<em>X, Y</em>)&mdash;without re-solving the electronic structure. Fixing the hole (or electron) coordinate on a periodic lattice reconstructs the coherent real-space conditional density &rho;<sub>e</sub>(<strong>r</strong><sub>e</sub> | <strong>r</strong><sub>h</sub>) via 3D FFT while preserving Bloch phase coherence across bands and <strong>k</strong>-points; per-<strong>k</strong> singular value decomposition of the transition matrix yields compact natural transition orbital pairs alongside Mulliken and Brillouin-zone decompositions. For real-time TDDFT, <code>exciview-dto</code> projects the evolving occupied orbitals out of the reference space. The singular values of this orthogonal residual give the sines of the principal angles, preserving weak excitations.
         </p>
         <ul class="ref-list">
           <li class="ref-item">
@@ -949,6 +1135,13 @@ def write_landing_page(out_dir: Path) -> None:
                 <a href="https://doi.org/10.1021/acs.jpclett.5c03515">DOI: 10.1021/acs.jpclett.5c03515</a> &middot;
                 <a href="https://arxiv.org/abs/2602.07791">arXiv:2602.07791</a>
               </div>
+            </div>
+          </li>
+          <li class="ref-item">
+            <span class="ref-label">Real-Time DTO</span>
+            <div class="ref-body">
+              <p>R. Zhou and Y. Kanai, <em>Dynamical transition orbitals: A particle–hole description in real-time TDDFT dynamics</em>, <em>J. Chem. Phys.</em> <strong>154</strong>, 054107 (2021).</p>
+              <div class="ref-links"><a href="https://doi.org/10.1063/5.0035435">DOI: 10.1063/5.0035435</a></div>
             </div>
           </li>
           <li class="ref-item">
@@ -965,6 +1158,10 @@ def write_landing_page(out_dir: Path) -> None:
       </div>
     </section>
 
+"""
+
+
+PAGE_FOOTER = """
     <footer class="site-footer" style="border-top:1px solid var(--rule)">
       <span>ExciView &middot; BSD-3-Clause &middot; Developed by Ruiyi Zhou</span>
       <span>
@@ -1020,7 +1217,36 @@ def write_landing_page(out_dir: Path) -> None:
 </body>
 </html>
 """
-    (out_dir / "index.html").write_text(html, encoding="utf-8")
+
+
+def write_pages(repo_root: Path, out_dir: Path) -> None:
+    release = "v" + read_version(repo_root)
+
+    def write(path: str, title: str, content: str) -> None:
+        prefix = "../" if path.startswith("tutorials/") else ""
+        header = PAGE_HEADER.substitute(
+            title=escape(title),
+            path=path if prefix else "",
+            prefix=prefix,
+            home=prefix + "index.html" if prefix else "",
+            release=escape(release),
+        )
+        (out_dir / path).write_text(header + content + PAGE_FOOTER, encoding="utf-8")
+
+    write(
+        "index.html",
+        "ExciView — Exciton & DTO Analysis",
+        LANDING_PAGE.replace("@RELEASE@", escape(release)),
+    )
+    (out_dir / "tutorials").mkdir(exist_ok=True)
+    for name in TUTORIALS:
+        source = (repo_root / "docs" / "tutorials" / f"{name}.md").read_text(encoding="utf-8")
+        title = source.splitlines()[0].removeprefix("# ")
+        write(
+            f"tutorials/{name}.html",
+            f"{title} — ExciView",
+            f'<main class="tutorial-prose">{render_tutorial(source)}</main>',
+        )
 
 
 def generate_site(repo_root: Path, out_dir: Path) -> dict:
@@ -1071,7 +1297,7 @@ def generate_site(repo_root: Path, out_dir: Path) -> dict:
             out_path=assets_v2 / f"lif-conditional-hero-{theme_name}.png",
         )
 
-    write_landing_page(out_dir)
+    write_pages(repo_root, out_dir)
     return {"slice_min": slice_min, "slice_max": slice_max}
 
 

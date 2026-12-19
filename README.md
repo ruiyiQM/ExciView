@@ -11,7 +11,7 @@
 
 [Showcase](https://ruiyiqm.github.io/ExciView/) &middot; [Manual](docs/README.md) &middot; [Workflow](#workflow) &middot; [Capabilities](#capabilities) &middot; [Quick Start](#quick-start) &middot; [Examples](#examples) &middot; [References](#references)
 
-ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aims** and **LibBSE** BSE calculations and experimental **[ABACUS BSE/LR-TDDFT](docs/abacus.md)** workflows. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
+ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aims** and **LibBSE** BSE calculations and experimental **[ABACUS BSE/LR-TDDFT](docs/abacus.md)** workflows. Use `exciview-dto` for real-time TDDFT dynamical transition orbital (DTO) analysis with PySCF trajectories or QBACH logs and cubes. Use ExciView standalone or via the release-pinned subtree integrated in [HGAQ/LibBSE](https://github.com/HGAQ/LibBSE/tree/main/examples/09_libbse_exciview_analysis).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://ruiyiqm.github.io/ExciView/assets/v2/lif-conditional-hero-dark.png" />
@@ -93,6 +93,8 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 ## Documentation
 
 - **[User Manual index](docs/README.md)** — Reading paths and complete table of contents
+- [DTO hands-on tutorial](docs/tutorials/dto.md)
+- [Average-density hands-on tutorial](docs/tutorials/average-density.md)
 - [Theory & physical conventions](docs/theory.md) — TDA/Full-BSE conditional density, NTOs, Mulliken, $\varepsilon_2(\omega)$, and units
 - [CLI reference](docs/cli-reference.md) — Flags, defaults, and outputs for all 8 ExciView commands
 - [Natural transition orbitals (NTOs)](docs/nto.md)

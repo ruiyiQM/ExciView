@@ -1,6 +1,11 @@
 # ExciView User Manual
 
-**ExciView** is an open-source post-processing toolkit for Bethe–Salpeter equation (BSE) and linear-response TDDFT exciton wavefunctions from **FHI-aims**, **HGAQ/LibBSE**, and experimental **ABACUS** workflows.
+**ExciView** is an open-source post-processing toolkit for Bethe–Salpeter equation (BSE) and linear-response TDDFT exciton wavefunctions from **FHI-aims**, **HGAQ/LibBSE**, and experimental **ABACUS** workflows, and for real-time TDDFT dynamical transition orbitals (DTOs) from **PySCF** and **QBACH** via `exciview-dto`.
+
+## Tutorials
+
+- [Hands-on DTO Tutorial](tutorials/dto.md) — PySCF benzene and plane-wave QBACH import
+- [Hands-on Average Density Tutorial](tutorials/average-density.md) — FHI-aims / LibBSE TDA and Full-BSE
 
 ## Contents
 
