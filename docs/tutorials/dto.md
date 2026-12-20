@@ -6,11 +6,12 @@ computing virtual orbitals and without assuming linear response.
 
 In this tutorial you will:
 
-1. Run the bundled **PySCF benzene** example (weak optical kicks and a moving proton) and compute
-   real-time DTOs from the weak-field linear-response limit to strong ion-induced excitation.
-2. Import a plane-wave **QBACH** benzene-plus-proton simulation with `exciview-dto import-qbach`
-   and apply the $1/\Omega$ and $\cos^2\theta_p$ density normalizations.
-3. Visualize the resulting hole and electron `.cube` files in **VESTA**.
+1. Run the bundled **PySCF benzene** example (weak optical kicks and a passing proton) to track
+   real-time excited populations and visualize the leading hole and electron orbitals.
+2. Import a plane-wave **QBACH** benzene-plus-proton simulation with `exciview-dto import-qbach`,
+   apply the $1/\Omega$ and $\cos^2\theta_p$ density normalizations, and resolve electron capture
+   onto the departing proton.
+3. Render the resulting hole and electron `.cube` files in **VESTA**.
 
 Background: R. Zhou and Y. Kanai, *J. Chem. Phys.* **154**, 054107 (2021),
 [DOI 10.1063/5.0035435](https://doi.org/10.1063/5.0035435) ·
@@ -66,35 +67,33 @@ $\sin\theta_p$ directly and avoids cancellation even for weak linear-response ki
 
 ---
 
-## 2. Part A: Real-time benzene in PySCF
+## 2. Part A: Proton passing benzene in PySCF
 
-### Step 1 — Generate trajectories and benchmark weak kicks
+### Step 1 — Run the trajectory and weak-kick precision check
 
-Run the bundled ~20-second RT-PBE/6-31G* benzene script into a scratch output folder:
+Run the RT-PBE/6-31G* benzene example (~20 s):
 
 ```sh
 OMP_NUM_THREADS=4 PYTHONPATH=. python examples/dto_benzene/run_pyscf_benzene_dto.py --output build/benzene
 ```
 
-This creates three short trajectories (two in-plane kicks at $E_0 = 10^{-3}, 10^{-7}\text{ a.u.}$
-and a bare proton moving along $(2, 0, t - 4)\text{ bohr}$ at $v = 1\text{ a.u.}$, crossing the
-ring plane at frame 20, $t = 4.0\text{ a.u.}$), writing `proton.npz`, `metrics.json`, and the final
-leading pair cubes `hole.cube` and `electron.cube`.
+The script runs two weak in-plane optical kicks ($E_0 = 10^{-3}, 10^{-7}\text{ a.u.}$) and a
+proton moving along $(2, 0, t - 4)\text{ bohr}$ at $v = 1\text{ a.u.}$ (crossing the ring plane at
+frame 20, $t = 4.0\text{ a.u.}$). It writes `proton.npz`, `metrics.json`, and the leading hole and
+electron `.cube` files (`hole.cube`, `electron.cube`) at the final step.
 
-<!-- EXCIVIEW_FIGURE:dto-benzene-benchmark -->
-
-Compare `build/benzene/metrics.json` against the reference run in `validation/dto-benzene.json`
-(roundoff errors for the overlap formula vary slightly across BLAS/LAPACK builds):
+Compare `build/benzene/metrics.json` against `validation/dto-benzene.json` (overlap-formula
+roundoff varies slightly with BLAS/LAPACK):
 
 | Optical kick $E_0$ (a.u.) | Initial $N_{\mathrm{ex}}$ | Residual SVD rel. error | Overlap SVD ($1 - \cos^2\theta$) rel. error |
 | --- | ---: | ---: | ---: |
 | $10^{-3}$ | $2.689\times 10^{-5}$ | $2.13\times 10^{-15}$ | $5.57\times 10^{-10}$ |
 | $10^{-7}$ | $2.689\times 10^{-13}$ | **$1.77\times 10^{-15}$** | **$1.44\times 10^{-1}$ (14.4%)** |
 
-### Step 2 — Re-analyze selected proton frames with `exciview-dto run`
+### Step 2 — Track excited populations and leading DTO modes
 
-Inspect the initial ($t = 0$), ring-crossing ($t = 4.0\text{ a.u.}$), and exit ($t = 8.0\text{ a.u.}$)
-frames with continuous mode tracking:
+Re-analyze the initial ($t = 0$), ring-crossing ($t = 4.0\text{ a.u.}$), and exit
+($t = 8.0\text{ a.u.}$) frames with continuous mode tracking:
 
 ```sh
 exciview-dto run \
@@ -105,22 +104,35 @@ exciview-dto run \
 ```
 
 ExciView writes `selected.json` and `selected.npz` (see the [DTO reference](../dto.md) for the
-file format). Along the proton path, $N_{\mathrm{ex}}(t)$ rises from `0.000` through `0.980` at ring
-crossing to **`1.6836`** at frame 40, where reflection symmetry cleanly splits the hole into
-**`0.871`** $\pi$ electrons and **`0.813`** $\sigma$ electrons, and both exported `.cube` densities
-integrate to unity (`0.99998` and `0.99995`).
+file format). Along the proton path, $N_{\mathrm{ex}}(t)$ rises through `0.98` at ring crossing to
+**`1.68`** at $t = 8.0\text{ a.u.}$, with the first three DTO pairs carrying **86.5%** of the
+total excitation (`0.87` $\pi$ and `0.81` $\sigma$ holes by reflection symmetry) and both exported
+`.cube` densities integrating to unity.
 
-Passing `--track-modes` permutes pairs across consecutive selected frames to maximize the sum of
-squared hole and electron overlaps; at exact degeneracies, only the joint subspace is uniquely
-defined.
+<!-- EXCIVIEW_FIGURE:dto-benzene-population -->
+
+Passing `--track-modes` matches pairs across frames by maximizing squared hole and electron
+overlaps (degenerate pairs are defined only up to a subspace rotation).
+
+### Step 3 — Inspect the PySCF hole and excited-electron orbitals
+
+At $t = 8.0\text{ a.u.}$ ($z_{\mathrm{H}^+} = +4.0\text{ bohr}$), `hole.cube` and `electron.cube`
+show the leading hole and excited-electron densities side by side:
+
+<!-- EXCIVIEW_FIGURE:dto-benzene-orbitals -->
+
+Here the proton is modeled as a bare point charge with no basis functions on $\mathrm{H}^+$ or in
+the surrounding vacuum, so the excited electron polarizes toward the departing proton without
+transferring onto it. Resolving charge transfer onto the moving ion requires a basis spanning the
+full cell, as in the plane-wave QBACH run below.
 
 ---
 
-## 3. Part B: Importing plane-wave QBACH runs (`exciview-dto import-qbach`)
+## 3. Part B: Plane-wave charge transfer with QBACH (`exciview-dto import-qbach`)
 
-For high-velocity ion stopping or extended periodic cells, plane-wave [QBACH](https://github.com/chrsshpr/QBACH)
-writes DTO XML logs (`<nto_set>`) and orbital **modulus** cubes
-$A(\mathbf{r}) = \sqrt{\Omega}\,\lvert\psi(\mathbf{r})\rvert$ (cell volume
+For high-velocity ion stopping or extended periodic cells, plane-wave
+[QBACH](https://github.com/chrsshpr/QBACH) writes DTO XML logs (`<nto_set>`) and orbital
+**modulus** cubes $A(\mathbf{r}) = \sqrt{\Omega}\,\lvert\psi(\mathbf{r})\rvert$ (cell volume
 $\Omega = N_{\mathrm{vox}}\Delta V$ in $\mathrm{bohr}^3$).
 
 ![QBACH modulus cube to unit-normalized density pipeline](../assets/dto-qbach-pipeline-light.svg)
@@ -146,10 +158,10 @@ density $\rho_{\mathrm{raw}}(\mathbf{r}) = A(\mathbf{r})^2/\Omega$ in $\mathrm{b
 > excitations below $w_p \lesssim 10^{-10}$ cannot be resolved from the text log alone
 > (`import-qbach` warns when any $\cos^2\theta_p \ge 1 - 10^{-10}$).
 
-### Step 2 — Check `raw_squared_integral` and renormalize hole cubes
+### Step 2 — Renormalize hole cubes
 
 Check `raw_squared_integral` in `out/benzene_p.json`. In QBACH, **electron** (`elec.*.cube`) and
-**rotated occupied DTO** (`nto.*.cube`) cubes integrate directly to `1.000000`, whereas **hole**
+**occupied DTO** (`nto.*.cube`) cubes integrate directly to `1.000000`, whereas **hole**
 (`hole.*.cube`) cubes are written *before* dividing by $\cos\theta_p$ and therefore integrate to
 **$\cos^2\theta_p$** (the printed occupancy $\lambda_p$):
 
@@ -158,10 +170,9 @@ Check `raw_squared_integral` in `out/benzene_p.json`. In QBACH, **electron** (`e
 | `0000100` | 100 | `1.000000` | `0.888841` | `0.888841` | `1.000000` |
 | `0000400` | 400 | `1.000000` | `0.405581` | `0.405581` | `1.000000` |
 
-Because QBACH cube filenames are user-chosen and the MD step counter can differ from the XML
-`<iteration count>` label (`count = cube_label - mditer0 + 1`), `import-qbach` does not guess
-orbital indices. Once you match a hole cube to its $\cos^2\theta_p$ in `out/benzene_p.json`, write
-a unit-normalized hole cube to a new output file:
+Because QBACH cube filenames do not encode the orbital index or XML `<iteration count>` offset,
+match each hole cube to its $\cos^2\theta_p$ entry in `out/benzene_p.json` and write a
+unit-normalized cube to a new file:
 
 ```python
 from exciview.io.qbach import qbach_amplitude_cube_to_density
@@ -176,20 +187,32 @@ density, info = qbach_amplitude_cube_to_density(
 print(info["raw_squared_integral"], "->", info["density_integral"])
 ```
 
+### Step 3 — Visualize charge transfer onto the departing proton
+
+At step 400 ($t = 20.0\text{ a.u.}$, $z_{\mathrm{H}^+} = +6.5\text{ bohr}$, $N_{\mathrm{ex}} = 1.87$),
+plotting the renormalized hole (`out/hole_400_renorm.cube`) beside the excited electron
+(`out/benzene_p.elec.0000400.density.cube`) reveals real-time electron capture:
+
+<!-- EXCIVIEW_FIGURE:dto-qbach-orbitals -->
+
+Because plane waves span the full simulation cell ($\Omega = 13{,}824\text{ bohr}^3$), the
+leading hole remains on the benzene ring ($< 0.2\%$ within $3\text{ bohr}$ of $\mathrm{H}^+$),
+while **41%** of the leading excited-electron DTO rides away bound to the departing proton.
+
 ---
 
 ## 4. Visualizing DTO densities in VESTA
 
-All output density `.cube` files store **nonnegative probability densities** in $\mathrm{bohr}^{-3}$.
+All output density `.cube` files store **non-negative probability densities** in $\mathrm{bohr}^{-3}$.
 
 1. **Open the hole density:** *File → Open* `hole.cube` (or `out/hole_400_renorm.cube`).
 2. **Overlay the electron density with a separate color:** Go to *Edit → Edit Data → Phase*, click
    **Import...**, and load `electron.cube` (or `out/benzene_p.elec.0000400.density.cube`) as a
    second **Phase** (optionally hide duplicate atoms in *Objects → Phases*).
 3. **Set isosurfaces:** In *Properties → Isosurfaces*, select each Phase in turn, enable
-   **Positive** only ($\rho \ge 0$), and pick contrasting colors (e.g., cobalt/teal for the hole,
-   amber/orange for the excited electron). Start at **`0.005 bohr⁻³`** for compact molecular lobes
-   (lower to `0.001 bohr⁻³` for diffuse continuum tails in QBACH).
+   **Positive** only ($\rho \ge 0$), and pick contrasting colors (e.g., teal for the hole,
+   amber/rust for the excited electron). Start at **`0.005 bohr⁻³`** for compact molecular lobes
+   (lower to `0.002 bohr⁻³` for plane-wave QBACH runs).
 4. **Optional difference map ($\rho_e - \rho_h$):** Open `electron.cube`, use *Edit → Edit Data →
    Volumetric Data → Import...* on `hole.cube` with **Subtract from current data**, then enable
    **Positive and Negative** isosurfaces.

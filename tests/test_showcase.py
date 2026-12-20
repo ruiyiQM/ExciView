@@ -9,7 +9,30 @@ import unittest
 
 HAS_SHOWCASE = all(find_spec(dep) for dep in ("markdown", "pymdownx", "matplotlib"))
 if HAS_SHOWCASE:
-    from docs.assets.generate_hero import read_version, render_tutorial, write_pages
+    from docs.assets.generate_hero import generate_site, read_version, render_tutorial, write_pages
+
+
+DTO_FIGURES = {
+    "dto-benzene-population.png": (
+        "Excited-electron population and top three DTO mode weights during proton passage through benzene",
+        "Total excited electrons N_ex(t) and the top three DTO modes during proton passage; "
+        "the leading three pairs carry 86.5% of the final excitation.",
+    ),
+    "dto-benzene-orbitals.png": (
+        "Leading hole and excited-electron DTO densities for PySCF benzene with a bare point-charge proton",
+        "Part A (fixed benzene 6-31G* basis): the excited electron polarizes toward the "
+        "departing bare proton without transferring onto it.",
+    ),
+    "dto-qbach-pipeline.svg": (
+        "QBACH modulus cube to unit-normalized density pipeline",
+        "",
+    ),
+    "dto-qbach-orbitals.png": (
+        "Leading hole and excited-electron DTO densities from a plane-wave QBACH benzene-plus-proton simulation",
+        "Part B (plane-wave QBACH): the leading hole stays on benzene while 41% of the excited "
+        "electron rides away captured on the departing proton.",
+    ),
+}
 
 
 @unittest.skipUnless(HAS_SHOWCASE, "Requires the Pages build dependencies")
@@ -38,16 +61,27 @@ class ShowcaseTests(unittest.TestCase):
         repo = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
-            write_pages(repo, out)
+            generate_site(repo, out)
+            assets = out / "assets/v2"
+            expected_pngs = {
+                f"{Path(name).stem}-{theme}.png"
+                for name in DTO_FIGURES if name.endswith(".png")
+                for theme in ("light", "dark")
+            }
+            self.assertEqual({p.name for p in assets.glob("dto-*.png")}, expected_pngs)
+            for filename in expected_pngs:
+                data = (assets / filename).read_bytes()
+                self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"), filename)
+                self.assertEqual(data, (repo / "docs/assets" / filename).read_bytes())
             home = (out / "index.html").read_text(encoding="utf-8")
             self.assertNotIn("mathjax", home.lower())
             formulas = re.findall(r'<div class="module-eq">(.*?)</div>', home, re.S)
             self.assertEqual(len(formulas), 6)
             self.assertNotIn("$", "".join(formulas))
             self.assertIn('data-tab="avg"', home)
-            for name, plot, diagram in (
-                ("dto", "dto-benzene-benchmark", "dto-qbach-pipeline"),
-                ("average-density", "avg-density-mgo", "avg-density-weights"),
+            for name, expected in (
+                ("dto", tuple(DTO_FIGURES)),
+                ("average-density", ("avg-density-mgo.png", "avg-density-weights.svg")),
             ):
                 with self.subTest(tutorial=name):
                     page = (out / f"tutorials/{name}.html").read_text(encoding="utf-8")
@@ -58,13 +92,19 @@ class ShowcaseTests(unittest.TestCase):
                     self.assertIn('class="tutorial-nav"', article)
                     self.assertNotIn("EXCIVIEW_FIGURE:", page)
                     figures = re.findall(r'<figure class="tutorial-figure">(.*?)</figure>', article, re.S)
-                    self.assertEqual(len(figures), 2)
-                    for figure, asset, ext in zip(figures, (plot, diagram), ("png", "svg")):
+                    self.assertNotIn("benzene-benchmark", page)
+                    self.assertEqual(len(figures), len(expected))
+                    for figure, asset in zip(figures, expected):
+                        stem, ext = asset.rsplit(".", 1)
                         for theme in ("light", "dark"):
-                            self.assertIn(
-                                f'<img class="img-{theme}" src="../assets/v2/{asset}-{theme}.{ext}"',
-                                figure,
-                            )
+                            src = f"../assets/v2/{stem}-{theme}.{ext}"
+                            self.assertIn(f'<a href="{src}" class="zoom-{theme}">', figure)
+                            self.assertIn(f'<img class="img-{theme}" src="{src}"', figure)
+                        if name == "dto":
+                            alt, caption = DTO_FIGURES[asset]
+                            self.assertEqual(figure.count(f'alt="{alt}"'), 2)
+                            self.assertEqual(re.findall(r"<figcaption>(.*?)</figcaption>", figure),
+                                             [caption] if caption else [])
                     self.assertIn('inlineMath: [["$", "$"]]', page)
                     self.assertIn('displayMath: [["$$", "$$"]]', page)
                     math = re.findall(r"([$]{1,2})(.+?)\1", article, re.S)

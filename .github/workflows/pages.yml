@@ -10,7 +10,6 @@ on:
       - "tests/test_showcase.py"
       - "examples/conditional_density/expected/**"
       - "examples/average_density/expected/**"
-      - "validation/dto-benzene.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -61,8 +60,12 @@ jobs:
           test -s _site/assets/v2/wordmark-dark.svg
           test -s _site/assets/v2/workflow-light.svg
           test -s _site/assets/v2/workflow-dark.svg
-          test -s _site/assets/v2/dto-benzene-benchmark-light.png
-          test -s _site/assets/v2/dto-benzene-benchmark-dark.png
+          test -s _site/assets/v2/dto-benzene-population-light.png
+          test -s _site/assets/v2/dto-benzene-population-dark.png
+          test -s _site/assets/v2/dto-benzene-orbitals-light.png
+          test -s _site/assets/v2/dto-benzene-orbitals-dark.png
+          test -s _site/assets/v2/dto-qbach-orbitals-light.png
+          test -s _site/assets/v2/dto-qbach-orbitals-dark.png
           test -s _site/assets/v2/avg-density-mgo-light.png
           test -s _site/assets/v2/avg-density-mgo-dark.png
           test -s _site/assets/v2/dto-qbach-pipeline-light.svg

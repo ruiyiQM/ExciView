@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the ExciView showcase and tutorials from committed SVGs and data.
+"""Build the ExciView showcase and tutorials from committed assets and data.
 
-Reads the LiF and synthetic MgO example densities and the benzene DTO
-validation metrics. Writes the themed figures under assets/v2/.
+Render LiF and synthetic MgO densities and copy themed SVGs and DTO PNGs
+into assets/v2/.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import argparse
 import ast
 from html import escape, unescape
 from itertools import product
-import json
 from pathlib import Path
 import re
 import shutil
@@ -356,49 +355,6 @@ def render_hero(
     plt.close(fig)
 
 
-def render_benzene(metrics: dict, blue: str, amber: str, out_path: Path) -> None:
-    """Compare the proton trajectory and two optical kicks in the DTO reference run."""
-    proton = metrics["proton"]
-    n_ex = proton["excited_electrons"]
-    times = np.arange(len(n_ex)) * 0.2  # dt in run_pyscf_benzene_dto.py
-    crossing = 20
-    fig, (curve, errors) = plt.subplots(1, 2, figsize=(10, 4.4), constrained_layout=True)
-    for ax in (curve, errors):
-        ax.set_axisbelow(True)
-        ax.grid(axis="y", linewidth=0.8)
-        ax.spines[["top", "right"]].set_visible(False)
-
-    curve.set_title("Proton passage through benzene", pad=12)
-    curve.set(xlabel="Time (a.u.)", ylabel=r"Excited electrons  $N_{\mathrm{ex}}$",
-              xlim=(0, times[-1]), ylim=(0, 1.85), yticks=[0, 0.5, 1, 1.5])
-    curve.plot(times, n_ex, color=blue, lw=2.6)
-    curve.axvline(times[crossing], ls="--", color=amber, alpha=0.65, lw=1.2)
-    curve.plot(times[crossing], n_ex[crossing], "o", color=amber)
-    label_box = dict(facecolor=plt.rcParams["axes.facecolor"], edgecolor="none", pad=2)
-    curve.text(0.05, 0.93, f"Ring crossing\n{n_ex[crossing]:.3f} at {times[crossing]:.1f} a.u.",
-               transform=curve.transAxes, va="top", color=amber, bbox=label_box)
-    curve.text(0.96, 0.08,
-               f"Holes at {times[-1]:.1f} a.u.\nTotal {n_ex[-1]:.3f}\n"
-               f"π = {proton['pi_electrons']:.3f}   σ = {proton['sigma_electrons']:.3f}",
-               ha="right", transform=curve.transAxes, linespacing=1.4,
-               bbox=label_box)
-
-    errors.set_title("Weak-kick precision", pad=12)
-    errors.set(yscale="log", ylim=(1e-17, 10), ylabel="Relative error",
-               xlabel=r"Optical kick  $E_0$ (a.u.)", xlim=(-0.52, 1.52))
-    errors.set_yticks([1e-16, 1e-12, 1e-8, 1e-4, 1])
-    kicks = ("0.001", "1e-07")
-    groups = np.arange(len(kicks))
-    errors.set_xticks(groups, [r"$10^{-3}$", r"$10^{-7}$"])
-    for method, color, offset in (("Residual", blue, -0.21), ("Overlap", amber, 0.21)):
-        values = [metrics[k][method.lower() + "_relative_error"] for k in kicks]
-        bars = errors.bar(groups + offset, values, 0.29, color=color, label=f"{method} SVD")
-        errors.bar_label(bars, fmt="%.2e", fontsize=10, padding=4, bbox=label_box)
-    errors.legend(loc="upper left", frameon=False, fontsize=11)
-    fig.savefig(out_path, dpi=200)
-    plt.close(fig)
-
-
 def render_mgo(data, cmap: mcolors.Colormap, out_path: Path) -> None:
     """Sample the synthetic cubic cell halfway between adjacent rows at each edge."""
     cell = data["cell_angstrom"]
@@ -460,10 +416,20 @@ def tutorial_href(href: str) -> str:
 
 
 TUTORIAL_PLOTS = {
-    "dto-benzene-benchmark": (
-        "Excited electrons during proton passage through benzene and relative errors for two kicks",
-        "The proton crosses the ring plane at 4 a.u. For the weaker kick, the residual SVD "
-        "retains precision while the overlap formula reaches 14.4% relative error.",
+    "dto-benzene-population": (
+        "Excited-electron population and top three DTO mode weights during proton passage through benzene",
+        "Total excited electrons N_ex(t) and the top three DTO modes during proton passage; "
+        "the leading three pairs carry 86.5% of the final excitation.",
+    ),
+    "dto-benzene-orbitals": (
+        "Leading hole and excited-electron DTO densities for PySCF benzene with a bare point-charge proton",
+        "Part A (fixed benzene 6-31G* basis): the excited electron polarizes toward the "
+        "departing bare proton without transferring onto it.",
+    ),
+    "dto-qbach-orbitals": (
+        "Leading hole and excited-electron DTO densities from a plane-wave QBACH benzene-plus-proton simulation",
+        "Part B (plane-wave QBACH): the leading hole stays on benzene while 41% of the excited "
+        "electron rides away captured on the departing proton.",
     ),
     "avg-density-mgo": (
         "Average hole density on oxygen and electron density on magnesium in the (001) plane",
@@ -1537,6 +1503,8 @@ def generate_site(repo_root: Path, out_dir: Path) -> dict:
         "workflow-light.svg",
         "workflow-dark.svg",
         *(f"{stem}-{theme}.svg" for stem in TUTORIAL_DIAGRAMS for theme in ("light", "dark")),
+        *(f"{stem}-{theme}.png" for stem in TUTORIAL_PLOTS if stem.startswith("dto-")
+          for theme in ("light", "dark")),
     ):
         shutil.copyfile(
             repo_root / "docs" / "assets" / asset_name,
@@ -1552,10 +1520,8 @@ def generate_site(repo_root: Path, out_dir: Path) -> dict:
             out_path=assets_v2 / f"lif-conditional-hero-{theme_name}.png",
         )
 
-    metrics = json.loads((repo_root / "validation/dto-benzene.json").read_text(encoding="utf-8"))
     with np.load(repo_root / "examples/average_density/expected/average-density.npz") as mgo:
         for name, theme in _themes().items():
-            blue = "#1f4e79" if name == "light" else "#60a5fa"
             with plt.rc_context({
                 "font.size": 12, "axes.titlesize": 13, "axes.titleweight": "bold",
                 "figure.facecolor": theme["bg"], "axes.facecolor": theme["bg"],
@@ -1563,8 +1529,6 @@ def generate_site(repo_root: Path, out_dir: Path) -> dict:
                 "axes.edgecolor": theme["tick"], "grid.color": theme["frame"],
                 "xtick.color": theme["tick"], "ytick.color": theme["tick"],
             }):
-                render_benzene(metrics, blue, theme["hole_color"],
-                               assets_v2 / f"dto-benzene-benchmark-{name}.png")
                 render_mgo(mgo, theme["cmap"], assets_v2 / f"avg-density-mgo-{name}.png")
 
     write_pages(repo_root, out_dir)
