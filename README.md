@@ -26,10 +26,10 @@ ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aim
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workflow-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/workflow-light.svg" />
-  <img src="docs/assets/workflow-light.svg" alt="ExciView workflow from FHI-aims, HGAQ/LibBSE, and experimental ABACUS to conditional density, NTOs, weights, spectra, and average densities" width="100%" />
+  <img src="docs/assets/workflow-light.svg" alt="ExciView workflows for periodic BSE/LR-TDDFT exciton analysis and real-time TDDFT dynamical transition orbitals (DTOs)" width="100%" />
 </picture>
 
-For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitude shards, using complex Bloch cubes for real-space fields or evaluating numerical atomic orbitals (NAOs) directly from KS coefficients and radial tables with [Route 2](docs/abacus.md#direct-numerical-atomic-orbitals).
+For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitude shards, using complex Bloch cubes for real-space exciton and NTO densities or evaluating numerical atomic orbitals (NAOs) directly from KS coefficients and radial tables with [Route 2](docs/abacus.md#direct-numerical-atomic-orbitals).
 
 ## Capabilities
 
@@ -86,7 +86,7 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 ## Examples
 
 - **[Conditional density](examples/conditional_density/README.md)** — Real ETH Euler rock-salt LiF (`python examples/conditional_density/run.py /tmp/exciview-lif`).
-- **[ABACUS orbitals](docs/abacus.md)** — Read native cubes or evaluate scalar TDA fields directly from KS coefficients and numerical atomic orbitals with `--orbital-format abacus-nao`.
+- **[ABACUS orbitals](docs/abacus.md)** — Read native cubes or evaluate scalar TDA densities directly from KS coefficients and numerical atomic orbitals with `--orbital-format abacus-nao`.
 - **[Mulliken projections](examples/mulliken/README.md)** — Synthetic MgO (`python examples/mulliken/run.py /tmp/exciview-mgo-mulliken`).
 - **[Average density](examples/average_density/README.md)** — Synthetic MgO (`python examples/average_density/run.py /tmp/exciview-mgo-density`).
 

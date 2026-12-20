@@ -2,6 +2,7 @@
 
 from importlib.util import find_spec
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -31,6 +32,53 @@ class ShowcaseTests(unittest.TestCase):
             self.assertIn('class="topbar-brand" href="../index.html"', subpage)
             self.assertIn('href="../index.html#flow"', subpage)
             self.assertIn('src="../assets/v2/exciview-emblem.svg"', subpage)
+            self.assertNotIn('class="tutorial-toc"', subpage)
+
+    def test_repository_pages(self):
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            write_pages(repo, out)
+            home = (out / "index.html").read_text(encoding="utf-8")
+            self.assertNotIn("mathjax", home.lower())
+            formulas = re.findall(r'<div class="module-eq">(.*?)</div>', home, re.S)
+            self.assertEqual(len(formulas), 6)
+            self.assertNotIn("$", "".join(formulas))
+            self.assertIn('data-tab="avg"', home)
+            for name, plot, diagram in (
+                ("dto", "dto-benzene-benchmark", "dto-qbach-pipeline"),
+                ("average-density", "avg-density-mgo", "avg-density-weights"),
+            ):
+                with self.subTest(tutorial=name):
+                    page = (out / f"tutorials/{name}.html").read_text(encoding="utf-8")
+                    before, article = page.split('<main class="tutorial-prose">')
+                    self.assertIn('<aside class="tutorial-toc">', before)
+                    self.assertIn('href="#prerequisites"', before)
+                    self.assertIn('id="prerequisites"', article)
+                    self.assertIn('class="tutorial-nav"', article)
+                    self.assertNotIn("EXCIVIEW_FIGURE:", page)
+                    figures = re.findall(r'<figure class="tutorial-figure">(.*?)</figure>', article, re.S)
+                    self.assertEqual(len(figures), 2)
+                    for figure, asset, ext in zip(figures, (plot, diagram), ("png", "svg")):
+                        for theme in ("light", "dark"):
+                            self.assertIn(
+                                f'<img class="img-{theme}" src="../assets/v2/{asset}-{theme}.{ext}"',
+                                figure,
+                            )
+                    self.assertIn('inlineMath: [["$", "$"]]', page)
+                    self.assertIn('displayMath: [["$$", "$$"]]', page)
+                    math = re.findall(r"([$]{1,2})(.+?)\1", article, re.S)
+                    self.assertTrue(math)
+                    for _, tex in math:
+                        self.assertNotIn("<em>", tex)
+
+    def test_diagram_attribute_order_and_alt_text(self):
+        page = render_tutorial(
+            '<p><img src="../assets/dto-qbach-pipeline-light.svg" title="Test" '
+            'alt="A &amp; B"></p>'
+        )
+        self.assertEqual(page.count('alt="A &amp; B"'), 2)
+        self.assertIn('../assets/v2/dto-qbach-pipeline-dark.svg', page)
 
     def test_math_survives_markdown_and_skips_code(self):
         tex = r"$w^{(h)}_{\mathbf{k}v} = \sum_c w_{\mathbf{k}vc}$"

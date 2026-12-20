@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Generate seamless single-panel ExciView showcase assets from LiF data.
+"""Build the ExciView showcase and tutorials from committed SVGs and data.
 
-Reads committed files under ``examples/conditional_density/expected/`` and
-SVG assets under ``docs/assets/`` (emblem, wordmarks, and data-flow diagrams).
-Uses strictly non-negative periodic trilinear interpolation on the (001) plane
-and writes versioned assets under ``assets/v2/``.
+Reads the LiF and synthetic MgO example densities and the benzene DTO
+validation metrics. Writes the themed figures under assets/v2/.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
-from html import escape
+from html import escape, unescape
 from itertools import product
+import json
 from pathlib import Path
 import re
 import shutil
@@ -357,6 +356,83 @@ def render_hero(
     plt.close(fig)
 
 
+def render_benzene(metrics: dict, blue: str, amber: str, out_path: Path) -> None:
+    """Compare the proton trajectory and two optical kicks in the DTO reference run."""
+    proton = metrics["proton"]
+    n_ex = proton["excited_electrons"]
+    times = np.arange(len(n_ex)) * 0.2  # dt in run_pyscf_benzene_dto.py
+    crossing = 20
+    fig, (curve, errors) = plt.subplots(1, 2, figsize=(10, 4.4), constrained_layout=True)
+    for ax in (curve, errors):
+        ax.set_axisbelow(True)
+        ax.grid(axis="y", linewidth=0.8)
+        ax.spines[["top", "right"]].set_visible(False)
+
+    curve.set_title("Proton passage through benzene", pad=12)
+    curve.set(xlabel="Time (a.u.)", ylabel=r"Excited electrons  $N_{\mathrm{ex}}$",
+              xlim=(0, times[-1]), ylim=(0, 1.85), yticks=[0, 0.5, 1, 1.5])
+    curve.plot(times, n_ex, color=blue, lw=2.6)
+    curve.axvline(times[crossing], ls="--", color=amber, alpha=0.65, lw=1.2)
+    curve.plot(times[crossing], n_ex[crossing], "o", color=amber)
+    label_box = dict(facecolor=plt.rcParams["axes.facecolor"], edgecolor="none", pad=2)
+    curve.text(0.05, 0.93, f"Ring crossing\n{n_ex[crossing]:.3f} at {times[crossing]:.1f} a.u.",
+               transform=curve.transAxes, va="top", color=amber, bbox=label_box)
+    curve.text(0.96, 0.08,
+               f"Holes at {times[-1]:.1f} a.u.\nTotal {n_ex[-1]:.3f}\n"
+               f"π = {proton['pi_electrons']:.3f}   σ = {proton['sigma_electrons']:.3f}",
+               ha="right", transform=curve.transAxes, linespacing=1.4,
+               bbox=label_box)
+
+    errors.set_title("Weak-kick precision", pad=12)
+    errors.set(yscale="log", ylim=(1e-17, 10), ylabel="Relative error",
+               xlabel=r"Optical kick  $E_0$ (a.u.)", xlim=(-0.52, 1.52))
+    errors.set_yticks([1e-16, 1e-12, 1e-8, 1e-4, 1])
+    kicks = ("0.001", "1e-07")
+    groups = np.arange(len(kicks))
+    errors.set_xticks(groups, [r"$10^{-3}$", r"$10^{-7}$"])
+    for method, color, offset in (("Residual", blue, -0.21), ("Overlap", amber, 0.21)):
+        values = [metrics[k][method.lower() + "_relative_error"] for k in kicks]
+        bars = errors.bar(groups + offset, values, 0.29, color=color, label=f"{method} SVD")
+        errors.bar_label(bars, fmt="%.2e", fontsize=10, padding=4, bbox=label_box)
+    errors.legend(loc="upper left", frameon=False, fontsize=11)
+    fig.savefig(out_path, dpi=200)
+    plt.close(fig)
+
+
+def render_mgo(data, cmap: mcolors.Colormap, out_path: Path) -> None:
+    """Sample the synthetic cubic cell halfway between adjacent rows at each edge."""
+    cell = data["cell_angstrom"]
+    a = cell[0, 0]
+    lo, hi = -a / 4, 3 * a / 4
+    # imshow uses pixel edges for extent. Sample pixel centers, with y along rows.
+    edges = np.linspace(lo, hi, 401)
+    centers = (edges[1:] + edges[:-1]) / 2
+    x, y = np.meshgrid(centers, centers)
+    points = np.stack((x, y, np.zeros_like(x)), axis=-1)
+    positions = data["positions_angstrom"]
+    plane = np.isclose(positions[:, 2], 0)
+    holes, electrons = data["hole_density"], data["electron_density"]
+    vmax = max(holes.max(), electrons.max())
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.9), constrained_layout=True)
+    fig.suptitle("Synthetic MgO workflow fixture (not a physical MgO exciton)", fontsize=12)
+    for ax, density, title in zip(
+        axes, (holes, electrons), ("Average hole density (O-centered)",
+                                   "Average electron density (Mg-centered)")
+    ):
+        values = periodic_trilinear_slice(density, data["origin_angstrom"], cell, points)
+        image = ax.imshow(values, origin="lower", extent=(lo, hi, lo, hi),
+                          cmap=cmap, vmin=0, vmax=vmax)
+        ax.set_title(title, pad=10)
+        ax.set(xlabel="x (Å)", ylabel="y (Å)", xticks=range(-1, 4), yticks=range(-1, 4))
+        for (px, py, _), number in zip(positions[plane], data["atomic_numbers"][plane]):
+            ax.text(px, py, "Mg" if number == 12 else "O", ha="center", va="center",
+                    size=10, weight="bold", color="#0f2942",
+                    bbox=dict(boxstyle="circle,pad=0.28", fc="white", ec="#64748b"))
+    fig.colorbar(image, ax=axes, label="Density (bohr⁻³)", shrink=0.82, pad=0.03)
+    fig.savefig(out_path, dpi=200)
+    plt.close(fig)
+
+
 def read_version(repo_root: Path) -> str:
     """Read the literal version without importing the scientific package on Pages."""
     source = (repo_root / "exciview" / "__init__.py").read_text(encoding="utf-8")
@@ -383,13 +459,54 @@ def tutorial_href(href: str) -> str:
     return urljoin("https://github.com/ruiyiQM/ExciView/blob/main/docs/tutorials/", href)
 
 
+TUTORIAL_PLOTS = {
+    "dto-benzene-benchmark": (
+        "Excited electrons during proton passage through benzene and relative errors for two kicks",
+        "The proton crosses the ring plane at 4 a.u. For the weaker kick, the residual SVD "
+        "retains precision while the overlap formula reaches 14.4% relative error.",
+    ),
+    "avg-density-mgo": (
+        "Average hole density on oxygen and electron density on magnesium in the (001) plane",
+        "Synthetic MgO workflow fixture (not a physical MgO exciton). "
+        "Both maps show the same periodic window at z = 0 Å.",
+    ),
+}
+TUTORIAL_DIAGRAMS = ("dto-qbach-pipeline", "avg-density-weights")
+
+
+def tutorial_figure(stem: str, extension: str, alt: str, caption: str = "") -> str:
+    images = []
+    for theme in ("light", "dark"):
+        src = f"../assets/v2/{stem}-{theme}.{extension}"
+        images.append(
+            f'<a href="{src}" class="zoom-{theme}">'
+            f'<img class="img-{theme}" src="{src}" alt="{escape(alt)}"></a>'
+        )
+    if caption:
+        images.append(f"<figcaption>{escape(caption)}</figcaption>")
+    return '<figure class="tutorial-figure">' + "".join(images) + "</figure>"
+
+
+def tutorial_diagram(match: re.Match) -> str:
+    # Markdown serializes quoted XHTML attributes. Match by name, independent of order.
+    attrs = dict(re.findall(r'([\w:-]+)="([^"]*)"', match[1]))
+    for stem in TUTORIAL_DIAGRAMS:
+        if attrs.get("src") == f"../assets/{stem}-light.svg":
+            return tutorial_figure(stem, "svg", unescape(attrs.get("alt", "")))
+    return match[0]
+
+
 def render_tutorial(source: str) -> str:
+    return render_tutorial_with_toc(source)[0]
+
+
+def render_tutorial_with_toc(source: str) -> tuple[str, str]:
     # SuperFences handles fenced code nested under the drafts' three-space list indents.
-    html = markdown.markdown(
-        source,
+    md = markdown.Markdown(
         tab_length=3,
         extensions=["pymdownx.superfences", "tables", "toc", "pymdownx.arithmatex"],
         extension_configs={
+            "toc": {"toc_depth": "2-3"},
             "pymdownx.arithmatex": {
                 "generic": True,
                 "tex_inline_wrap": ["$", "$"],
@@ -397,10 +514,23 @@ def render_tutorial(source: str) -> str:
             },
         },
     )
+    html = md.convert(source)
     html = re.sub(r'<a href="([^"]+)"', lambda m: f'<a href="{tutorial_href(m[1])}"', html)
-    return html.replace("<table>", '<div class="table-scroll"><table>').replace(
+    html = re.sub(r"<p>\s*<img\s+([^>]*?)\s*/?>\s*</p>", tutorial_diagram, html)
+    for stem, (alt, caption) in TUTORIAL_PLOTS.items():
+        html = html.replace(
+            f"<!-- EXCIVIEW_FIGURE:{stem} -->", tutorial_figure(stem, "png", alt, caption)
+        )
+    html = html.replace("<table>", '<div class="table-scroll"><table>').replace(
         "</table>", "</table></div>"
     )
+    return html, md.toc if md.toc_tokens else ""
+
+
+MATHJAX = """<script>
+    window.MathJax = { tex: { inlineMath: [["$", "$"]], displayMath: [["$$", "$$"]] } };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>"""
 
 
 PAGE_HEADER = Template("""<!DOCTYPE html>
@@ -423,10 +553,7 @@ PAGE_HEADER = Template("""<!DOCTYPE html>
       document.documentElement.setAttribute("data-theme", saved || (prefersDark ? "dark" : "light"));
     })();
   </script>
-  <script>
-    window.MathJax = { tex: { inlineMath: [["$$", "$$"]], displayMath: [["$$$$", "$$$$"]] } };
-  </script>
-  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+  $mathjax
   <style>
     :root {
       color-scheme: light dark;
@@ -757,7 +884,7 @@ PAGE_HEADER = Template("""<!DOCTYPE html>
       color: var(--fg-muted);
     }
 
-    .hero-lead, .module p, .method-prose, .ref-body p, .tutorial-prose p, .tutorial-prose li {
+    .hero-lead, .module p, .method-prose, .ref-body p {
       text-align: justify;
       text-justify: inter-word;
       -webkit-hyphens: auto;
@@ -772,14 +899,88 @@ PAGE_HEADER = Template("""<!DOCTYPE html>
     #tutorials .module p { margin-bottom: 1rem; }
     #tutorials .btn { margin-top: auto; }
 
-    .tutorial-prose {
-      max-width: 820px;
-      margin: 0 auto;
+    .tutorial-layout {
+      display: grid;
+      grid-template-columns: 14rem minmax(0, 1fr);
+      gap: 2.25rem;
       padding: 3rem 0;
+    }
+    .tutorial-toc {
+      position: sticky;
+      top: 1.5rem;
+      align-self: start;
+      max-height: calc(100vh - 3rem);
+      overflow: auto;
+      font-size: 0.85rem;
+      overflow-wrap: anywhere;
+    }
+    .tutorial-toc summary {
+      cursor: pointer;
+      color: var(--cobalt);
+      font-weight: 600;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid var(--rule);
+    }
+    .tutorial-toc ul { list-style: none; padding: 0; margin: 0; }
+    .tutorial-toc ul ul { padding-left: 0.85rem; border-left: 1px solid var(--rule); }
+    .tutorial-toc li { margin: 0.55rem 0; }
+    .tutorial-toc a { text-decoration: none; color: var(--fg-muted); }
+    .tutorial-toc a:hover { color: var(--cobalt); text-decoration: underline; }
+    .tutorial-toc code { font-size: 0.9em; }
+    .tutorial-nav {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.8rem;
+      border-top: 1px solid var(--rule);
+      padding-top: 1rem;
+      margin-top: 2.5rem;
+      font-size: 0.9rem;
+    }
+    .tutorial-figure { margin: 2rem 0; }
+    .tutorial-figure img { width: 100%; height: auto; }
+    .tutorial-figure figcaption {
+      margin-top: 0.6rem;
+      color: var(--fg-muted);
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+    .tutorial-figure a, .frame-box a { display: block; cursor: zoom-in; }
+    [data-theme="light"] .zoom-dark, [data-theme="dark"] .zoom-light { display: none; }
+    @media (max-width: 900px) {
+      .tutorial-figure a, .frame-box a {
+        color: var(--cobalt);
+        font-size: 0.8rem;
+        overflow-x: auto;
+        text-decoration: none;
+      }
+      .tutorial-figure a::after, .frame-box a::after {
+        content: "+  Enlarge figure";
+        display: block;
+        position: sticky;
+        left: 0;
+        margin-top: 0.35rem;
+      }
+      .tutorial-figure a.expanded img, .frame-box a.expanded img {
+        width: 960px;
+        cursor: zoom-out;
+      }
+      .tutorial-figure a.expanded::after, .frame-box a.expanded::after {
+        content: "−  Fit to screen";
+      }
+    }
+    .tutorial-prose p, .tutorial-prose li { text-align: left; hyphens: none; }
+    .tutorial-prose {
+      min-width: 0;
       line-height: 1.75;
       overflow-wrap: anywhere;
     }
-    .tutorial-prose :is(h1, h2, h3) { line-height: 1.25; text-wrap: balance; }
+    @media (max-width: 900px) {
+      .tutorial-layout { display: block; max-width: 820px; margin: auto; }
+      .tutorial-toc { position: static; max-height: none; margin-bottom: 1.5rem; }
+    }
+    .tutorial-layout:not(:has(.tutorial-toc)) { display: block; }
+    .tutorial-prose :is(h1, h2, h3) { scroll-margin-top: 1rem; line-height: 1.25; text-wrap: balance; }
     .tutorial-prose h1 { font-size: clamp(2rem, 4vw, 2.8rem); margin: 0 0 1.5rem; }
     .tutorial-prose h2 { color: var(--cobalt); margin: 0 0 1rem; }
     .tutorial-prose h3 { margin: 2rem 0 0.8rem; }
@@ -816,7 +1017,7 @@ PAGE_HEADER = Template("""<!DOCTYPE html>
     .tutorial-prose mjx-container[display="true"] { min-width: max-content; }
     .tutorial-prose span.arithmatex { white-space: nowrap; }
     @media (max-width: 640px) {
-      .tutorial-prose { padding: 2rem 0; }
+      .tutorial-layout { padding: 1.25rem 0 2rem; }
       .tutorial-prose div.arithmatex { margin: 1rem 0; }
     }
 
@@ -890,6 +1091,7 @@ PAGE_HEADER = Template("""<!DOCTYPE html>
       color: var(--cobalt);
       font-weight: 600;
     }
+    .ref-note { font-size: 0.82rem; color: var(--fg-muted); }
     .ref-label.soon { color: var(--amber); }
     .ref-body {
       font-size: 0.89rem;
@@ -1005,14 +1207,14 @@ LANDING_PAGE = r"""
     <section id="flow" class="section-row">
       <div>
         <div class="kicker" style="margin-bottom:0.4rem">01 / DATA FLOW</div>
-        <h2 class="section-title">Unified Pipeline from Backends to Fields</h2>
+        <h2 class="section-title">Unified Pipeline for Excited-State Analysis</h2>
         <p class="section-note">
-          The diagram shows the periodic BSE and LR-TDDFT workflow for FHI-aims, LibBSE, and ABACUS. For real-time occupied-orbital trajectories and QBACH logs, use <code>exciview-dto</code>.
+          ExciView connects frequency-domain BSE/LR-TDDFT and real-time TDDFT codes to a single fail-closed NumPy core and open JSON/NPZ schema.
         </p>
       </div>
       <div class="frame-box">
-        <img class="img-light" src="assets/v2/workflow-light.svg" alt="ExciView analysis data flow">
-        <img class="img-dark" src="assets/v2/workflow-dark.svg" alt="ExciView analysis data flow">
+        <a class="zoom-light" href="assets/v2/workflow-light.svg"><img class="img-light" src="assets/v2/workflow-light.svg" alt="ExciView analysis data flow"></a>
+        <a class="zoom-dark" href="assets/v2/workflow-dark.svg"><img class="img-dark" src="assets/v2/workflow-dark.svg" alt="ExciView analysis data flow"></a>
       </div>
     </section>
 
@@ -1030,15 +1232,15 @@ LANDING_PAGE = r"""
         <div class="module">
           <div class="module-eq">T<sub>k</sub> = U &Sigma; V&dagger; &middot; &lambda; = &sigma;&sup2;</div>
           <h3>Natural Transition Orbitals (NTOs)</h3>
-          <p>Canonical per-k transition SVD, participation ratios, tied-subspace tracking, coherent marginals, and real-space pair fields via <code>exciview-nto</code>.</p>
+          <p>Canonical per-k transition SVD, participation ratios, tied-subspace tracking, coherent marginals, and real-space NTO hole/electron densities via <code>exciview-nto</code>.</p>
         </div>
         <div class="module">
-          <div class="module-eq">$X = L^\dagger(T - RM) = U\,\mathrm{diag}(\sin\theta)\,V^\dagger$</div>
+          <div class="module-eq">X = L&dagger;D = U diag(sin &theta;) V&dagger; &middot; w<sub>p</sub> = sin&sup2;&theta;<sub>p</sub></div>
           <h3>Dynamical Transition Orbitals (DTOs)</h3>
           <p>Resolve principal angles by residual SVD from occupied-orbital NPZ trajectories. Use <code>exciview-dto</code> for read-only import of plane-wave QBACH logs and cubes.</p>
         </div>
         <div class="module">
-          <div class="module-eq">$w(k,v,c) = (|X|^2 + |Y|^2) / N_+$</div>
+          <div class="module-eq">w(k,v,c) = (|X|&sup2; + |Y|&sup2;) / N<sub>+</sub></div>
           <h3>Average Hole &amp; Electron Densities</h3>
           <p>Sum incoherent band densities into <code>.cube</code> files normalized by retained mass. Use FHI-aims or LibBSE TDA weights, or unrelaxed LibBSE Full-BSE attachment and detachment weights introduced in v0.5.0.</p>
         </div>
@@ -1066,6 +1268,7 @@ LANDING_PAGE = r"""
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="nto">Natural Transition Orbitals</button>
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="elsi">FHI-aims ELSI</button>
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="dto">DTO (Real-Time / QBACH)</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="avg">Average Density (MgO / LiF)</button>
         </div>
         <div class="tab-panel active" role="tabpanel" data-panel="cond">
 <pre class="code-block"><span class="cm"># Run offline rock-salt LiF Full-BSE conditional density from a source checkout</span>
@@ -1077,9 +1280,9 @@ LANDING_PAGE = r"""
   <span class="fl">--output-prefix</span> /tmp/lif-conditional <span class="fl">--write-cube</span> <span class="fl">--crop-cells</span> <span class="val">2 2 2</span></pre>
         </div>
         <div class="tab-panel" role="tabpanel" data-panel="nto">
-<pre class="code-block"><span class="cm"># Per-k NTO singular values, participation ratios, and real-space pair fields</span>
+<pre class="code-block"><span class="cm"># Per-k NTO singular values, participation ratios, and NTO pair densities</span>
 <span class="kw">exciview-nto</span> run <span class="fl">--source</span> RUN <span class="fl">--state</span> <span class="val">1</span> <span class="fl">--output-prefix</span> out/s1
-<span class="kw">exciview-nto</span> run <span class="fl">--source</span> RUN <span class="fl">--state</span> <span class="val">1</span> <span class="fl">--orbitals</span> CUBES <span class="fl">--pair</span> <span class="val">0 0</span> <span class="fl">--output-prefix</span> out/fields</pre>
+<span class="kw">exciview-nto</span> run <span class="fl">--source</span> RUN <span class="fl">--state</span> <span class="val">1</span> <span class="fl">--orbitals</span> CUBES <span class="fl">--pair</span> <span class="val">0 0</span> <span class="fl">--output-prefix</span> out/nto</pre>
         </div>
         <div class="tab-panel" role="tabpanel" data-panel="elsi">
 <pre class="code-block"><span class="cm"># Reciprocal-space report and broadened optical absorption spectrum</span>
@@ -1090,10 +1293,19 @@ LANDING_PAGE = r"""
         </div>
         <div class="tab-panel" role="tabpanel" data-panel="dto">
 <pre class="code-block"><span class="cm"># Track modes across selected frames of an occupied-orbital trajectory</span>
-<span class="kw">exciview-dto</span> run --source proton.npz --frames 0 20 40 --track-modes --output-prefix out/selected
+<span class="kw">exciview-dto</span> run <span class="fl">--source</span> <span class="val">proton.npz</span> \
+  <span class="fl">--frames</span> <span class="val">0 20 40</span> <span class="fl">--track-modes</span> <span class="fl">--output-prefix</span> <span class="val">out/selected</span>
 
 <span class="cm"># Import QBACH stdout and convert modulus cubes to bohr^-3 densities</span>
-<span class="kw">exciview-dto</span> import-qbach --log qbach.out --cubes-dir cubes --write-density-cubes --output-prefix out/qbach</pre>
+<span class="kw">exciview-dto</span> import-qbach <span class="fl">--log</span> <span class="val">qbach.out</span> <span class="fl">--cubes-dir</span> <span class="val">cubes</span> \
+  <span class="fl">--write-density-cubes</span> <span class="fl">--output-prefix</span> <span class="val">out/qbach</span></pre>
+        </div>
+        <div class="tab-panel" role="tabpanel" data-panel="avg">
+<pre class="code-block"><span class="cm"># Offline synthetic MgO average hole &amp; electron densities</span>
+<span class="kw">python</span> examples/average_density/run.py <span class="val">/tmp/exciview-mgo-density</span>
+
+<span class="cm"># Interactive FHI-aims / LibBSE Full-BSE cube_snippet.in and cube summation</span>
+<span class="kw">exciview</span> examples/conditional_density/input <span class="fl">--bse-mode</span> <span class="val">full</span></pre>
         </div>
       </div>
     </section>
@@ -1138,10 +1350,30 @@ LANDING_PAGE = r"""
             </div>
           </li>
           <li class="ref-item">
+            <span class="ref-label">Periodic BSE@GW</span>
+            <div class="ref-body">
+              <p>R. Zhou<sup>†</sup>, Y. Yao<sup>†</sup>, V. Blum, X. Ren, and Y. Kanai, <em>All-Electron BSE@GW Method with Numeric Atom-Centered Orbitals for Extended Periodic Systems</em>, <em>J. Chem. Theory Comput.</em> <strong>21</strong>, 291&ndash;306 (2025).</p>
+              <div class="ref-links"><a href="https://doi.org/10.1021/acs.jctc.4c01245">DOI: 10.1021/acs.jctc.4c01245</a></div>
+            </div>
+          </li>
+          <li class="ref-item">
+            <span class="ref-label">Dynamical BSE</span>
+            <div class="ref-body">
+              <p>R. Zhou<sup>†</sup>, S. Liu<sup>†</sup>, J. Xu, Y. Yao, and Y. Kanai, <em>All-Electron Dynamical Bethe-Salpeter Equation for Extended Systems with Atom-Centered Orbital Basis</em>, <em>J. Chem. Theory Comput.</em> <strong>22</strong>, 12777&ndash;12788 (2026).</p>
+              <div class="ref-links">
+                <a href="https://doi.org/10.1021/acs.jctc.6c01133">DOI: 10.1021/acs.jctc.6c01133</a> &middot;
+                <a href="https://arxiv.org/abs/2606.08350">arXiv:2606.08350</a>
+              </div>
+            </div>
+          </li>
+          <li class="ref-item">
             <span class="ref-label">Real-Time DTO</span>
             <div class="ref-body">
               <p>R. Zhou and Y. Kanai, <em>Dynamical transition orbitals: A particle–hole description in real-time TDDFT dynamics</em>, <em>J. Chem. Phys.</em> <strong>154</strong>, 054107 (2021).</p>
-              <div class="ref-links"><a href="https://doi.org/10.1063/5.0035435">DOI: 10.1063/5.0035435</a></div>
+              <div class="ref-links">
+                <a href="https://doi.org/10.1063/5.0035435">DOI: 10.1063/5.0035435</a> &middot;
+                <a href="https://ruiyiqm.github.io/blog/2026/dynamical-transition-orbitals/">Conceptual Blog Post</a>
+              </div>
             </div>
           </li>
           <li class="ref-item">
@@ -1155,6 +1387,7 @@ LANDING_PAGE = r"""
             </div>
           </li>
         </ul>
+        <p class="ref-note"><sup>†</sup> Co-first authors.</p>
       </div>
     </section>
 
@@ -1185,6 +1418,16 @@ PAGE_FOOTER = """
           try { localStorage.setItem("exciview-theme", next); } catch (e) {}
         });
       }
+      var contents = document.querySelector(".tutorial-toc details");
+      if (contents && window.matchMedia("(max-width: 900px)").matches) contents.open = false;
+      document.querySelectorAll(".tutorial-figure a, .frame-box a").forEach(function (link) {
+        link.addEventListener("click", function (event) {
+          if (window.matchMedia("(max-width: 900px)").matches) {
+            event.preventDefault();
+            link.classList.toggle("expanded");
+          }
+        });
+      });
       var copyBtn = document.getElementById("copy-install");
       var cmdEl = document.getElementById("install-cmd");
       if (copyBtn) {
@@ -1230,6 +1473,7 @@ def write_pages(repo_root: Path, out_dir: Path) -> None:
             prefix=prefix,
             home=prefix + "index.html" if prefix else "",
             release=escape(release),
+            mathjax=MATHJAX if prefix else "",
         )
         (out_dir / path).write_text(header + content + PAGE_FOOTER, encoding="utf-8")
 
@@ -1242,10 +1486,20 @@ def write_pages(repo_root: Path, out_dir: Path) -> None:
     for name in TUTORIALS:
         source = (repo_root / "docs" / "tutorials" / f"{name}.md").read_text(encoding="utf-8")
         title = source.splitlines()[0].removeprefix("# ")
+        article, toc = render_tutorial_with_toc(source)
+        sidebar = (
+            '<aside class="tutorial-toc"><details open><summary>On this page</summary>'
+            f'{toc}</details></aside>'
+        ) if toc else ""
+        other = "average-density" if name == "dto" else "dto"
+        label = "Average density" if other == "average-density" else "Real-time DTOs"
         write(
             f"tutorials/{name}.html",
             f"{title} — ExciView",
-            f'<main class="tutorial-prose">{render_tutorial(source)}</main>',
+            f'<div class="tutorial-layout">{sidebar}<main class="tutorial-prose">{article}'
+            '<nav class="tutorial-nav" aria-label="Tutorial navigation">'
+            '<a href="../index.html">&larr; Showcase</a>'
+            f'<a href="{other}.html">{label} &rarr;</a></nav></main></div>',
         )
 
 
@@ -1282,6 +1536,7 @@ def generate_site(repo_root: Path, out_dir: Path) -> dict:
         "wordmark-dark.svg",
         "workflow-light.svg",
         "workflow-dark.svg",
+        *(f"{stem}-{theme}.svg" for stem in TUTORIAL_DIAGRAMS for theme in ("light", "dark")),
     ):
         shutil.copyfile(
             repo_root / "docs" / "assets" / asset_name,
@@ -1296,6 +1551,21 @@ def generate_site(repo_root: Path, out_dir: Path) -> dict:
             half_extent=half_extent,
             out_path=assets_v2 / f"lif-conditional-hero-{theme_name}.png",
         )
+
+    metrics = json.loads((repo_root / "validation/dto-benzene.json").read_text(encoding="utf-8"))
+    with np.load(repo_root / "examples/average_density/expected/average-density.npz") as mgo:
+        for name, theme in _themes().items():
+            blue = "#1f4e79" if name == "light" else "#60a5fa"
+            with plt.rc_context({
+                "font.size": 12, "axes.titlesize": 13, "axes.titleweight": "bold",
+                "figure.facecolor": theme["bg"], "axes.facecolor": theme["bg"],
+                "text.color": theme["label"], "axes.labelcolor": theme["label"],
+                "axes.edgecolor": theme["tick"], "grid.color": theme["frame"],
+                "xtick.color": theme["tick"], "ytick.color": theme["tick"],
+            }):
+                render_benzene(metrics, blue, theme["hole_color"],
+                               assets_v2 / f"dto-benzene-benchmark-{name}.png")
+                render_mgo(mgo, theme["cmap"], assets_v2 / f"avg-density-mgo-{name}.png")
 
     write_pages(repo_root, out_dir)
     return {"slice_min": slice_min, "slice_max": slice_max}

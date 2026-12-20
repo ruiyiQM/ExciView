@@ -9,6 +9,8 @@ on:
       - "exciview/__init__.py"
       - "tests/test_showcase.py"
       - "examples/conditional_density/expected/**"
+      - "examples/average_density/expected/**"
+      - "validation/dto-benzene.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -59,6 +61,14 @@ jobs:
           test -s _site/assets/v2/wordmark-dark.svg
           test -s _site/assets/v2/workflow-light.svg
           test -s _site/assets/v2/workflow-dark.svg
+          test -s _site/assets/v2/dto-benzene-benchmark-light.png
+          test -s _site/assets/v2/dto-benzene-benchmark-dark.png
+          test -s _site/assets/v2/avg-density-mgo-light.png
+          test -s _site/assets/v2/avg-density-mgo-dark.png
+          test -s _site/assets/v2/dto-qbach-pipeline-light.svg
+          test -s _site/assets/v2/dto-qbach-pipeline-dark.svg
+          test -s _site/assets/v2/avg-density-weights-light.svg
+          test -s _site/assets/v2/avg-density-weights-dark.svg
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
