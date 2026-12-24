@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 
-from exciview.analysis.conditional import _verified_provenance
 from exciview.analysis.reciprocal import (
     _full_bse_header, _state_weights, full_bse_fields, select_probability_mass,
 )
@@ -17,7 +16,7 @@ from exciview.io.aims_parser import (
     parse_mulliken_requests,
 )
 from exciview.results import (
-    _publish_files, ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle,
+    _publish_files, _verified_provenance, ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle,
 )
 
 

@@ -1211,7 +1211,7 @@ class ConditionalTests(unittest.TestCase):
         _orbital_cubes(self.root, self._orbitals(1))
         unopened = _cube_path(self.root, 1, 9)
         unopened.write_text("unopened orbital cube")
-        with patch("exciview.analysis.conditional.read_cube_origin_fast", wraps=read_cube_origin_fast) as reader:
+        with patch("exciview.io.aims_cubes.read_cube_origin_fast", wraps=read_cube_origin_fast) as reader:
             store = OrbitalCubeStore(self.root)
             reader.assert_not_called()
             state = _state((1, 1, 1), np.ones((1, 1, 1)))

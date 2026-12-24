@@ -114,6 +114,14 @@ class AverageDensityTests(unittest.TestCase):
             with np.load(report["bundle"]["npz"]) as arrays:
                 np.testing.assert_allclose(arrays["hole_density"], 1.5)
                 np.testing.assert_allclose(arrays["electron_density"], 3.0)
+            alias = directory / "scan_0.7.npz"
+            alias.symlink_to(snippet)
+            with self.assertRaisesRegex(ValueError, "overlaps an input"):
+                sum_average_density(
+                    exciton, pattern, snippet, output_directory=directory,
+                    bundle_prefix=directory / "scan_0.7", density_unit="angstrom^-3", force=True,
+                )
+            self.assertTrue(alias.is_symlink())
             original = (directory / "avg_hole_state_4.cube").read_bytes()
             with self.assertRaisesRegex(ValueError, "output already exists"):
                 sum_average_density(

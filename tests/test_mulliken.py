@@ -112,6 +112,14 @@ class MullikenTests(unittest.TestCase):
                 )
             self.assertEqual(output.read_bytes(), original)
             input_file = directory / "bandmlk1001.out"
+            alias = directory / "scan_0.7.json"
+            alias.symlink_to(input_file)
+            with self.assertRaisesRegex(ValueError, "overlaps an input"):
+                analyze_mulliken_output(
+                    state, str(directory / "bandmlk{:04d}.out"), 1001, snippet,
+                    output_file=output, bundle_prefix=directory / "scan_0.7", force=True,
+                )
+            self.assertTrue(alias.is_symlink())
             before = input_file.read_bytes()
             with self.assertRaisesRegex(ValueError, "overlaps an input"):
                 analyze_mulliken_output(

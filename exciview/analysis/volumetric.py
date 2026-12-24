@@ -7,7 +7,6 @@ from pathlib import Path
 import numpy as np
 
 from exciview._constants import BOHR_TO_ANGSTROM
-from exciview.analysis.conditional import _verified_provenance
 from exciview.analysis.reciprocal import (
     _full_bse_header, _state_weights, full_bse_fields, select_probability_mass,
 )
@@ -17,7 +16,7 @@ from exciview.io.abacus_binding import validate_route
 from exciview.io.aims_parser import parse_control_for_cubes
 from exciview.io.cube_tools import ASE_AVAILABLE, read_cube_grid, write_bvk_cube, write_cube
 from exciview.results import (
-    _publish_files, ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle,
+    _publish_files, _verified_provenance, ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle,
 )
 
 

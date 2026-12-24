@@ -36,7 +36,13 @@ class EntryPoints(unittest.TestCase):
 import sys
 import exciview
 assert not any(name.startswith("exciview.analysis") for name in sys.modules)
-assert "ase" not in sys.modules and "scipy" not in sys.modules
+assert not {"numpy", "ase", "scipy"}.intersection(sys.modules)
+assert exciview.run.RunMetadata is exciview.RunMetadata
+assert exciview.data.KPoint is exciview.KPoint
+assert exciview.io.__name__ == "exciview.io"
+assert not any(name.startswith("exciview.analysis") for name in sys.modules)
+assert callable(exciview.load_states)
+assert callable(exciview.load)
 """], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(set(exciview.__all__), {

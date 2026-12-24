@@ -379,6 +379,20 @@ def _parse_energy_qp(path, *, k_points=None, v_start=None, c_start=None, nc=None
     return edges.pop()
 
 
+def _integer_triplet(values, name: str) -> np.ndarray:
+    values = np.asarray(values)
+    if values.shape != (3,) or values.dtype.kind not in "iu" or np.any(values < 1):
+        raise ValueError(f"{name} must contain three positive integers.")
+    return values.astype(int)
+
+
+def canonical_kpoints(kpoints, kmesh, *, atol: float = 1e-5) -> tuple[np.ndarray, np.ndarray]:
+    """Return exact modulo-one Γ-centered coordinates and integer FFT indices."""
+    mesh = _integer_triplet(kmesh, "kmesh")
+    indices = _regular_kpoint_indices(kpoints, mesh, atol=atol)
+    return indices / mesh, indices
+
+
 def _regular_kpoint_indices(kpoints, mesh, *, atol=1e-5):
     points = np.asarray(kpoints, dtype=float)
     nk = math.prod(mesh)
