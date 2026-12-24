@@ -99,10 +99,11 @@ evidence described below. Omit LibBSE control and echo files for LR.
 
 ## Stage a solver view and an analysis view
 
-From the checkout, choose two new directories outside the raw exports.
+Choose two new directories outside the raw exports. The checkout wrapper
+`python tools/stage_abacus_librpa.py` accepts the same options.
 
 ```sh
-python tools/stage_abacus_librpa.py --scf OUT.scf --librpa OUT.librpa \
+exciview stage --scf OUT.scf --librpa OUT.librpa \
   --solver solver --analysis analysis
 ```
 
@@ -169,6 +170,18 @@ Set `out_proj_band 1` during the LCAO SCF calculation. For the subsequent
 for every active valence and conduction band at every k-point. Keep both
 components of each complex orbital. The average and conditional analyses
 use the same cubes. No `get_pchg` calculation or FHI-aims snippet is needed.
+
+For a native-gauge LibBSE Full-BSE run, choose separate output directories
+for the two density calculations. Replace the grid with the SCF FFT grid.
+
+```sh
+exciview mulliken run --source run --bse-mode full --pbands OUT.scf/pbands1.xml \
+  --stru-out OUT.scf/stru_out --band-out analysis/band_out --output-prefix out/mlk
+exciview average run --source run --bse-mode full --orbital-format abacus \
+  --orbitals OUT.get_wf --stru-out OUT.scf/stru_out --output-prefix out/cube/avg
+exciview average run --source run --bse-mode full --orbital-format abacus-nao \
+  --orbitals solver --stru STRU --grid 54 54 54 --output-prefix out/nao/avg
+```
 
 In the interactive command above, choose option 2 for Mulliken populations
 or option 4 for average densities. Use `--orbital-format abacus-nao` to

@@ -43,6 +43,7 @@ from ..io.libbse import (
 )
 from ..load import (
     _band_out_index, _load_legacy_state, _orbital_directory, _source_kind,
+    _geometry_for, detect_source, open_orbitals,
     is_abacus_lr_source, load_conditional_state, load_conditional_states,
 )
 from ..results import (
@@ -351,19 +352,6 @@ def _accumulate_bvk(chunks, indices, mesh, shape, fix_particle, *,
     return density
 
 
-def _geometry_for(orbitals, directory, source_root=None, input_paths=(), *, data_directory=None):
-    for path in input_paths:
-        if path.name == "geometry.in":
-            return path
-    run_roots = (path.parent for path in input_paths if path.name == "libbse.in")
-    for root in (source_root, data_directory, directory, *run_roots, orbitals):
-        if root is not None:
-            file = Path(root).expanduser() / "geometry.in"
-            if file.is_file():
-                return file
-    return None
-
-
 def _check_orbital_norm(norm, k, band, check):
     if not np.isfinite(norm) or norm <= 0:
         raise ValueError(f"Invalid orbital norm at k-point {k}, band {band}: {norm}.")
@@ -610,21 +598,11 @@ def compute_conditional_density(
     kpoints, indices = canonical_kpoints(producer_points, kmesh)
     # Integer shifts are invisible to the BvK transform but change the cell-periodic orbital.
     native_kpoints = kpoints + np.rint(producer_points - kpoints)
-    if isinstance(orbitals, (AbacusCubeProvider, NaoProvider)):
-        store = orbitals
+    store = open_orbitals(orbitals, metadata, geometry=geometry, source_root=source_root,
+                          inputs=input_paths, periodic=periodic, cube_unit=cube_unit)
+    if isinstance(store, (AbacusCubeProvider, NaoProvider)):
         binding = validate_route(store, exciton, producer_points, input_paths)
         input_paths.extend(store.used_files)
-    elif isinstance(orbitals, OrbitalCubeStore):
-        store = orbitals
-    else:
-        geometry = geometry or _geometry_for(
-            orbitals, getattr(metadata, "directory", None), source_root, input_paths,
-            data_directory=getattr(metadata, "data_directory", None),
-        )
-        store = OrbitalCubeStore(
-            orbitals, geometry=geometry, periodic=periodic, cube_unit=cube_unit,
-            nspin=getattr(metadata, "n_spin", 1),
-        )
     if not store.periodic and exciton.nk != 1:
         raise ValueError("Molecular conditional density requires a Gamma-only state.")
     vb = range(exciton.v_start, exciton.v_start + exciton.nv)
@@ -895,14 +873,9 @@ def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,
         if len(matches) == 1:
             data = matches[0]
     if producer == "auto":
-        if libinput.is_file():
-            producer = "libbse"
-        elif (root / "bse_eigenvector.csc").is_file():
-            producer = "fhiaims"
-        elif (data / "bz_sampling_out").is_file():
-            producer = "libbse"
-        else:
-            raise ValueError("Cannot detect a LibBSE/LibRPA or native FHI-aims producer.")
+        producer = detect_source(root, data_directory=data)
+        if producer == "abacus-lr":
+            raise ValueError("Cannot validate ABACUS LR as a scalar cube producer.")
     orbitals = _orbital_directory(root, orbitals_dir, data)
     geometry = _geometry_for(orbitals, root, data)
     store = OrbitalCubeStore(orbitals, geometry=geometry, cube_unit=cube_unit)

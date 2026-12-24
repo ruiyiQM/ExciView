@@ -41,6 +41,9 @@ assert exciview.run.RunMetadata is exciview.RunMetadata
 assert exciview.data.KPoint is exciview.KPoint
 assert exciview.io.__name__ == "exciview.io"
 assert not any(name.startswith("exciview.analysis") for name in sys.modules)
+assert callable(exciview.load)
+import exciview.load as loader
+assert loader is exciview.load and callable(loader.detect_source)
 assert callable(exciview.load_states)
 assert callable(exciview.load)
 """], cwd=ROOT, capture_output=True, text=True)
@@ -158,3 +161,45 @@ assert callable(exciview.load)
                 self.assertEqual(err.getvalue(), "")
             with np.load(path) as archive:
                 self.assertEqual(archive["state_ids"].item(), state)
+
+    def test_inspect_and_unknown_directory(self):
+        for args in ([str(LIF)], ["--source", str(LIF)]):
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["inspect", *args, "--bse-mode", "full"]), 0)
+            for label in ("libbse", "Full-BSE", "singlet", "Bands:", "Excitations (eV)",
+                          "Near-degenerate groups", "conditional"):
+                self.assertIn(label, out.getvalue())
+        with redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["report", str(self.root), "0", "unused"]), 1)
+        for label in ("FHI-aims", "LibBSE NPZ", "ABACUS LR"):
+            self.assertIn(label, err.getvalue())
+
+    def test_batch_snippets_and_force(self):
+        for name in ("mulliken", "average"):
+            path = self.root / name
+            args = [name, "prepare", "--source", str(NATIVE), "--output", str(path)]
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(args), 0)
+                snippet = path.read_bytes()
+                path.write_text("keep")
+                self.assertEqual(main(args), 1)
+                self.assertEqual(path.read_text(), "keep")
+                self.assertEqual(main([*args, "--force"]), 0)
+                self.assertEqual(path.read_bytes(), snippet)
+
+    def test_mulliken_by_coordinates(self):
+        source = ROOT / "examples/mulliken/input"
+        for i, path in enumerate(sorted(source.glob("bandmlk*.out"))):
+            shutil.copy(path, self.root / f"bandmlk{99-i}.out")
+        args = ["mulliken", "run", "--source", str(source), "--files", str(self.root),
+                "--output-prefix", str(self.root / "scan_0.5")]
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(args), 0, err.getvalue())
+            with np.load(self.root / "scan_0.5.npz") as current, np.load(
+                source.parent / "expected/mulliken.npz"
+            ) as expected:
+                for key in expected.files:
+                    np.testing.assert_allclose(current[key], expected[key], rtol=1e-12, atol=1e-12)
+            shutil.copy(self.root / "bandmlk99.out", self.root / "bandmlk1.out")
+            self.assertEqual(main([*args, "--force"]), 1)
+            self.assertIn("Ambiguous", err.getvalue())

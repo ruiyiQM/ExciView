@@ -2,6 +2,20 @@
 
 **ExciView** is an open-source post-processing toolkit for Bethe–Salpeter equation (BSE) and linear-response TDDFT exciton wavefunctions from **FHI-aims**, **HGAQ/LibBSE**, and experimental **ABACUS** workflows, and for real-time TDDFT dynamical transition orbitals (DTOs) from **PySCF** and **QBACH** via `exciview-dto`.
 
+## What do you want to know?
+
+| Question | Command |
+| --- | --- |
+| Which states and input files are available? | `exciview inspect RUN` |
+| How do I stage the ABACUS export? | `exciview stage --scf OUT.scf --librpa OUT.librpa --solver solver --analysis analysis` |
+| Which transitions dominate state 0? | `exciview report RUN 0 out/state` |
+| Which atoms host the hole? | `exciview mulliken run --source RUN --files PROJECTIONS` |
+| Where are the average densities? | `exciview average run --source RUN --orbitals CUBES --cube-unit bohr^-3` |
+| Where is the electron for a fixed hole? | `exciview conditional run --source RUN --orbitals CUBES --state 0 --atom 1` |
+| Which orbital pairs contribute? | `exciview nto run --source RUN --state 0 --output-prefix out/pairs` |
+
+Use the [CLI reference](cli-reference.md) for input requirements and the [periodic workflow](periodic-bse-workflow.md) to prepare missing files.
+
 ## Tutorials
 
 - [Hands-on DTO Tutorial](tutorials/dto.md) — PySCF benzene and plane-wave QBACH import

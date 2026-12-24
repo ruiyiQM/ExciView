@@ -13,6 +13,7 @@ from exciview.analysis.reciprocal import (
 from exciview.io.abacus import AbacusCubeProvider
 from exciview.io.abacus_nao import NaoProvider
 from exciview.io.abacus_binding import validate_route
+from exciview.io.aims_cubes import _CUBE_NAME
 from exciview.io.aims_parser import parse_control_for_cubes
 from exciview.io.cube_tools import ASE_AVAILABLE, read_cube_grid, write_bvk_cube, write_cube
 from exciview.results import (
@@ -158,8 +159,18 @@ def sum_average_density(
     reference_name = None
     hole_sum = None
     electron_sum = None
+    directory = Path(pattern)
+    files = None
+    if directory.is_dir():
+        files = {}
+        for path in directory.glob("*.cube"):
+            match = _CUBE_NAME.search(path.name)
+            if match and match["part"] == "_density" and int(match["spin"] or 1) == 1:
+                key = int(match["k"] or 1), int(match["band"])
+                files.setdefault(key, []).append(path)
     for kpoint, band in sorted(requests):
-        matches = sorted(set(glob.glob(pattern.format(band, kpoint))))
+        matches = (files.get((kpoint, band), []) if files is not None
+                   else sorted(set(glob.glob(pattern.format(band, kpoint)))))
         if not matches:
             raise FileNotFoundError(
                 f"Missing cube for band {band}, k-point {kpoint}: "

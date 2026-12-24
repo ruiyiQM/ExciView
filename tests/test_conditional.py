@@ -782,7 +782,7 @@ class ConditionalTests(unittest.TestCase):
         self.assertIn("cube filename cube_0001_eigenstate_00001_spin_1_k_point_0001.cube", text)
         self.assertEqual(text.count("output cube eigenstate"), 11)
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(conditional_main([*command, "--no-validation-cubes"]), 0)
+            self.assertEqual(conditional_main([*command, "--no-validation-cubes", "--force"]), 0)
         self.assertEqual(output.read_text().count("output cube eigenstate"), 8)
         geometry.write_text(geometry.read_text().replace("He", "Li"))
         with self.assertRaisesRegex(ValueError, "--charge"):
@@ -1275,14 +1275,17 @@ class ConditionalTests(unittest.TestCase):
         original = prepare_conditional_cube_inputs
 
         def prepare(*args, **kwargs):
-            return original(*args, **kwargs, output=self.root / "menu-cubes.in")
+            kwargs["output"] = self.root / "menu-cubes.in"
+            return original(*args, **kwargs)
 
         stdout = io.StringIO()
         with patch("builtins.input", side_effect=inputs), redirect_stdout(stdout), patch(
-            "exciview.main.conditional.prepare_conditional_cube_inputs", side_effect=prepare
+            "exciview.conditional_cli.prepare_conditional_cube_inputs", side_effect=prepare
         ):
             interactive_main([str(LIF)])
         self.assertIn("Generate Orbital Cube Inputs", stdout.getvalue())
+        self.assertIn("Running: exciview conditional prepare", stdout.getvalue())
+        self.assertIn("Running: exciview conditional run", stdout.getvalue())
         self.assertIn("Calculate Conditional Density", stdout.getvalue())
         self.assertIn(str(self.root / "menu-density.cube"), stdout.getvalue())
         for name in ("menu-cubes.in", "menu-density.json", "menu-density.npz", "menu-density.cube"):

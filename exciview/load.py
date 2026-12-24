@@ -10,12 +10,74 @@ import numpy as np
 
 from .data import ExcitonState
 from .io.abacus_lr import AbacusLRMetadata, _native_states, read_abacus_lr_states
-from .io.aims_cubes import _check_scalar_directory
+from .io.abacus import AbacusCubeProvider
+from .io.abacus_nao import NaoProvider
+from .io.aims_cubes import OrbitalCubeStore, _check_scalar_directory
 from .io.libbse import (
     _energy_qp_path, _occupied_band_count, _parse_energy_qp, _read_basis_header,
     _read_k_grid, _read_parameters, _relative_provenance,
 )
 from .run import RunMetadata, _read_aims_output
+
+
+def _geometry_for(orbitals, directory, source_root=None, input_paths=(), *, data_directory=None):
+    for path in input_paths:
+        if path.name == "geometry.in":
+            return path
+    run_roots = (path.parent for path in input_paths if path.name == "libbse.in")
+    for root in (source_root, data_directory, directory, *run_roots, orbitals):
+        if root is not None:
+            file = Path(root).expanduser() / "geometry.in"
+            if file.is_file():
+                return file
+    return None
+
+
+def open_orbitals(directory, metadata=None, *, orbital_format="aims", cube_unit=None,
+                  geometry=None, source_root=None, inputs=(), periodic=None,
+                  stru_out=None, binding_manifest=None, **nao):
+    """Open one scalar orbital provider, preserving pre-opened Python inputs."""
+    if isinstance(directory, (OrbitalCubeStore, AbacusCubeProvider, NaoProvider)):
+        return directory
+    if orbital_format == "abacus-nao":
+        if not nao.get("stru") or not nao.get("grid") or cube_unit or geometry:
+            raise ValueError("NAOs require --stru and --grid and exclude cube or gauge overrides.")
+        return NaoProvider.from_directory(directory, stru_out=stru_out,
+                                          binding_manifest=binding_manifest, **nao)
+    if nao:
+        raise ValueError("NAO inputs require --orbital-format abacus-nao.")
+    if orbital_format == "abacus":
+        if not stru_out or geometry:
+            raise ValueError("ABACUS requires --stru-out and excludes geometry and gauge overrides.")
+        return AbacusCubeProvider(directory, stru_out, binding_manifest=binding_manifest,
+                                  cube_unit=cube_unit or "bohr^-3/2")
+    if orbital_format != "aims" or stru_out or binding_manifest:
+        raise ValueError("--stru-out and --binding-manifest require --orbital-format abacus.")
+    geometry = geometry or _geometry_for(
+        directory, getattr(metadata, "directory", None), source_root, inputs,
+        data_directory=getattr(metadata, "data_directory", None),
+    )
+    return OrbitalCubeStore(directory, geometry=geometry, periodic=periodic,
+                            cube_unit=cube_unit or "angstrom^-3/2",
+                            nspin=getattr(metadata, "n_spin", 1))
+
+
+def detect_source(source, *, data_directory=None):
+    """Recognize a state source, or a bare LibRPA export during producer validation."""
+    root = Path(source).expanduser()
+    if is_abacus_lr_source(root):
+        return "abacus-lr"
+    if (root.is_file() and root.suffix == ".npz") or (root / "libbse.in").is_file():
+        return "libbse"
+    if (root / "bse_eigenvector.csc").is_file():
+        return "fhiaims"
+    if data_directory is not None and (data_directory / "bz_sampling_out").is_file():
+        return "libbse"
+    if (root / "control.in").is_file():
+        return "fhiaims"
+    raise ValueError(f"Unrecognized source {root}. Expected a native FHI-aims run "
+                     "(control.in, bse_eigenvector.csc), LibBSE run (libbse.in) or "
+                     "LibBSE NPZ, or ABACUS LR output (INPUT.info, Excitation_*).")
 
 
 def _source_kind(metadata):
@@ -68,16 +130,17 @@ def _orbital_directory(directory, explicit, data=None):
     return matches[0]
 
 
-def _load_legacy_state(source, state: int, *, orbitals=None, spin=None, bse_mode=None,
+def _load_legacy_state(source, state: int, *, kind=None, orbitals=None, spin=None, bse_mode=None,
                        v_start: Optional[int] = None,
                        c_start: Optional[int] = None) -> ExcitonState:
     """Load a native FHI-aims run, LibBSE run, or portable LibBSE NPZ."""
     source = Path(source).expanduser().resolve()
+    kind = kind or detect_source(source)
     if source.is_file():
         if source.suffix != ".npz":
             raise ValueError("The conditional source must be a run directory or LibBSE NPZ.")
         exciton = ExcitonState.from_npz(source, state)
-    elif (source / "libbse.in").is_file():
+    elif kind == "libbse":
         parameters = _read_parameters(source / "libbse.in")
         try:
             nv = int(parameters["nocc"])
@@ -154,7 +217,8 @@ def load_conditional_states(source, states, *, producer="auto", lr_layout=None, 
     if len(set(states)) != len(states):
         raise ValueError("Duplicate state indices in the conditional subspace.")
     root = Path(source).expanduser().resolve()
-    if producer == "abacus-lr" or is_abacus_lr_source(root):
+    kind = "abacus-lr" if producer == "abacus-lr" else detect_source(root)
+    if kind == "abacus-lr":
         if producer not in ("auto", "abacus-lr"):
             raise ValueError("Requested producer does not match ABACUS LR.")
         result = read_abacus_lr_states(root, states, spin=options.get("spin"), mode=options.get("bse_mode"),
@@ -166,7 +230,7 @@ def load_conditional_states(source, states, *, producer="auto", lr_layout=None, 
         return result
     if any(value is not None for value in (lr_layout, lr_step, ks_dir, kmesh)):
         raise ValueError("LR options require an ABACUS LR source.")
-    result = tuple(_load_legacy_state(root, index, **options) for index in states)
+    result = tuple(_load_legacy_state(root, index, kind=kind, **options) for index in states)
     if producer not in ("auto", _source_kind(result[0].run_metadata)):
         raise ValueError("Requested producer does not match the source.")
     return result

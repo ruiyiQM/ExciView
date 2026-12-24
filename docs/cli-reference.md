@@ -3,7 +3,8 @@
 ExciView installs **8 command-line entry points** (defined in [`pyproject.toml`](../pyproject.toml)). All state, k-point, and NTO pair indices are **zero-based** unless explicitly noted as one-based (atom indices and `--v-start`/`--c-start` band indices).
 
 Use `exciview COMMAND` or `python -m exciview COMMAND` with the same arguments
-as the standalone scripts below. Commands are `report`, `conditional`, `nto`,
+as the standalone scripts where available. Commands are `inspect`, `stage`,
+`mulliken`, `average`, `report`, `conditional`, `nto`,
 `dto`, `import` (for `exciview-import-libbse`), `spectrum` and `validate`.
 For example, `exciview report run 0 scan_0.5` writes `scan_0.5.json` and
 `scan_0.5.npz`. An existing output suffix (`.json`, `.npz`, `.cube`, `.dat` or
@@ -25,6 +26,37 @@ For example, `exciview report run 0 scan_0.5` writes `scan_0.5.json` and
 
 ---
 
+## Batch inspection and densities
+
+- `exciview inspect RUN` also accepts `--source RUN`. It shows the producer,
+  spin, mesh, bands, first excitation energies in eV and groups separated by
+  gaps up to 0.0001 eV. Local file suggestions are provisional. Add
+  `--state 0` to print reciprocal statistics. LibBSE directories default
+  to singlet TDA. Use `--spin` and `--bse-mode full` for another channel.
+- `exciview stage --scf OUT.scf --librpa OUT.librpa --solver solver --analysis analysis`
+  creates two new [ABACUS views](abacus.md#stage-a-solver-view-and-an-analysis-view).
+- `exciview mulliken prepare --source RUN` and `exciview average prepare --source RUN`
+  select a fraction of 0.99 by default (`--retained-mass`). They write
+  `mulliken_snippet.in` or `cube_snippet.in`. Set `--output` to change it.
+  All three prepare commands require `--force` to replace a snippet.
+- `exciview mulliken run --source RUN --files DIR --output-prefix out/mlk`
+  reads `bandmlk*.out` by k-point. A quoted glob also works. For numbered
+  files use `--files 'DIR/bandmlk{:04d}.out' --offset 1001`. ABACUS
+  `--pbands` implies `--orbital-format abacus` and requires `--stru-out` and `--band-out`.
+- `exciview average run --source RUN --orbitals DIR --output-prefix out/avg`
+  reads FHI-aims density cubes. Use `--cube-unit bohr^-3` (default) or
+  `angstrom^-3` for their content or for ABACUS output. ABACUS input
+  amplitudes default to `bohr^-3/2` (`--orbital-unit`). See the
+  [cube and NAO commands](abacus.md#mulliken-populations-and-average-densities).
+
+The two density commands default to state 0 or the first stored archive ID.
+FHI-aims runs look for the snippet beside the data, in the source, then in
+the current directory. Use `--snippet` to choose explicitly. JSON/NPZ
+prefixes default to `mulliken_state_X` and `average_density_state_X`.
+Mulliken writes a matching DAT file. Average writes `avg_hole_state_X.cube`
+and `avg_elec_state_X.cube` beside the bundle. Use separate directories
+for multiple grids of the same state. Use `--force` to replace outputs.
+
 ## 1. `exciview`
 
 Interactive entry point for single-state analysis.
@@ -41,7 +73,7 @@ exciview [run_directory] \
 - `1` — `[Mulliken] Generate Inputs` (FHI-aims or LibBSE)
 - `2` — `[Mulliken] Analyze Output` (FHI-aims, LibBSE, or ABACUS LR TDA)
 - `3` — `[Volumetric] Generate Inputs (Avg)` (FHI-aims or LibBSE)
-- `4` — `[Volumetric] Sum Cubes (Avg)` / `Average NAO densities`
+- `4` — `[Volumetric] Average Density`
 - `5` — `[Reciprocal] Band/BZ Analysis` (FHI-aims, LibBSE, or ABACUS LR TDA)
 - `6` — `[Conditional] Generate Orbital Cube Inputs` (FHI-aims/LibBSE)
 - `7` — `[Conditional] Calculate Conditional Density` (FHI-aims/LibBSE TDA & Full-BSE)

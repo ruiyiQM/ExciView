@@ -1,5 +1,6 @@
 """Aggregate FHI-aims and ABACUS Mulliken projections."""
 
+import glob
 import tempfile
 from pathlib import Path
 
@@ -92,12 +93,27 @@ def analyze_mulliken_output(
         raise ValueError("Hole and electron active band ranges overlap.")
     expected_bands = valence_bands | conduction_bands
 
+    matched = {}
+    if offset is None:
+        points = np.array([exciton.get_k_coords(k) for k in requests])
+        for filename in sorted(glob.glob(pattern)):
+            delta = points - parse_mulliken_kpoint(filename)
+            for row in np.flatnonzero(np.max(abs(delta - np.rint(delta)), axis=1) < 5e-6):
+                index = requests[row]
+                if index in matched:
+                    raise ValueError(f"Ambiguous Mulliken files for K_{index}. Narrow --files.")
+                matched[index] = filename
+        missing = set(requests) - matched.keys()
+        if missing:
+            raise FileNotFoundError(f"No Mulliken file in {pattern} for k indices {sorted(missing)}.")
+
     parsed = []
     used_files = set()
     reference_atoms = None
     orbital_count = None
     for sequence, k_index in enumerate(requests):
-        path = Path(pattern.format(offset + sequence)).expanduser().resolve()
+        filename = matched[k_index] if offset is None else pattern.format(offset + sequence)
+        path = Path(filename).expanduser().resolve()
         if path in used_files:
             raise ValueError(f"Mulliken file maps to multiple requests: {path}")
         used_files.add(path)

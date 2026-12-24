@@ -8,18 +8,17 @@ _EXPORTS = {
     "ExcitonState": ("data", "ExcitonState"),
     "KPoint": ("data", "KPoint"),
     "RunMetadata": ("run", "RunMetadata"),
-    "load": ("load", "load_conditional_state"),
     "load_states": ("load", "load_conditional_states"),
     "reciprocal": ("analysis.reciprocal", "exciton_statistics"),
     "conditional_density": ("analysis.conditional", "compute_conditional_density"),
     "nto": ("analysis.nto", "from_state"),
     "dto": ("analysis.dto", "analyze"),
 }
-__all__ = [*_EXPORTS, "__version__"]
+__all__ = [*_EXPORTS, "load", "__version__"]
 
 
 def __getattr__(name):
-    if name in {"data", "io", "run"}:
+    if name in {"data", "io", "run", "load"}:
         return import_module(f".{name}", __name__)
     if name not in _EXPORTS:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

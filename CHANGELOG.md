@@ -4,6 +4,12 @@
 
 ### Added
 
+- Inspect runs with `exciview inspect`, stage ABACUS exports with
+  `exciview stage`, and prepare or run `exciview mulliken` and
+  `exciview average`. The interactive menu prints reusable batch commands.
+- Match FHI-aims Mulliken files by k-point and density cubes by filename.
+  Snippet commands now require `--force` to replace existing files.
+
 - Analyze periodic LibBSE Full-BSE states with ABACUS orbitals. Export
   reciprocal-space reports, project Mulliken populations and compute average
   and conditional densities from complex cubes or `NaoProvider`. NTOs require

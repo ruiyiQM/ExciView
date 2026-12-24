@@ -479,16 +479,14 @@ class RunMetadataTests(unittest.TestCase):
                 np.testing.assert_array_equal(arrays["excitation_energies_eV"], [2.0, 2.00005])
                 self.assertNotIn("transition_dipoles_real", arrays)
 
-    def test_interactive_average_density_reports_missing_ase(self):
+    def test_interactive_average_density_reports_missing_snippet(self):
         with tempfile.TemporaryDirectory() as directory:
             write_run(directory)
-            inputs = ["0", "4", "orbital-{}-{}.cube", "bohr^-3", "0"]
+            inputs = ["0", "4", directory, "bohr^-3", "0"]
             output = io.StringIO()
-            with patch("builtins.input", side_effect=inputs), redirect_stdout(output), patch(
-                "exciview.analysis.volumetric.ASE_AVAILABLE", False
-            ):
+            with patch("builtins.input", side_effect=inputs), redirect_stderr(output):
                 main([directory])
-            self.assertIn("[Error] ASE is required for cube operations.", output.getvalue())
+            self.assertIn("[Error] Missing cube_snippet.in", output.getvalue())
 
     def test_report_rejects_transition_dipole_state_count_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:

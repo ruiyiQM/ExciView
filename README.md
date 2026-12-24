@@ -21,6 +21,37 @@ ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aim
 
 <sub>Coherent conditional electron density of rock-salt LiF on the (001) plane (FHI-aims G₀W₀ + LibBSE; <a href="examples/conditional_density/">dataset</a> &middot; <a href="docs/assets/generate_hero.py">script</a>).</sub>
 
+## Quick Start
+
+In two minutes, inspect the bundled LiF calculation, export the first state
+and export the electron distribution with the hole fixed near atom 2.
+Run these commands from a checkout with Python 3.9 or newer.
+
+```sh
+python -m pip install .
+run=examples/conditional_density/input
+exciview inspect "$run" --bse-mode full
+exciview report "$run" 0 out/lif --bse-mode full
+exciview conditional run --source "$run" --orbitals "$run/aims_export" \
+  --states 0 1 2 --fix hole --atom 2 --offset 0.25 0 0 --bse-mode full \
+  --output-prefix out/lif-density --write-cube --crop-cells 2 2 2
+```
+
+Open `out/lif-density.cube` in a cube viewer. The JSON and NPZ files
+contain metadata and arrays. States and k indices start at 0, atoms and
+bands at 1. For [Mulliken populations](examples/mulliken/README.md) or
+[average densities](docs/tutorials/average-density.md), try the bundled MgO inputs.
+
+```sh
+exciview mulliken run --source examples/mulliken/input --output-prefix out/mulliken
+exciview average run --source examples/average_density/input \
+  --orbitals examples/average_density/input --cube-unit bohr^-3 --output-prefix out/average-density
+```
+
+Use `exciview RUN_DIRECTORY` for the menu. It prints the corresponding
+[batch command](docs/cli-reference.md) for each action. All standalone scripts
+remain available. Examples and tests are included in the checkout.
+
 ## Workflow
 
 <picture>
@@ -43,24 +74,7 @@ For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitu
 
 LibBSE TDA and Full-BSE states support reciprocal reports, Mulliken projections, average densities and coherent conditional densities with FHI-aims or [periodic ABACUS orbitals](docs/abacus.md). The ABACUS route requires a native gauge and a full, unshifted scalar SCF mesh. Full-BSE uses [promotion-normalized attachment and detachment weights](docs/data-contract.md#libbse-full-bse-averages) for diagonal averages and both X and Y amplitudes for conditional intensity. NTOs require TDA. Full-BSE amplitudes from ABACUS’s own LR or internal BSE solver remain inspection-only.
 
-## Quick Start
-
-Install the NumPy core with Python ≥ 3.9 from a checkout and run the offline LiF Full-BSE example. The installed package and source distribution exclude examples and tests.
-
-```sh
-python -m pip install .
-
-exciview-conditional run \
-  --source examples/conditional_density/input \
-  --orbitals examples/conditional_density/input/aims_export \
-  --states 0 1 2 --fix hole --atom 2 --offset 0.25 0 0 \
-  --spin singlet --bse-mode full --v-start 4 --c-start 7 \
-  --output-prefix /tmp/lif-conditional --write-cube --crop-cells 2 2 2
-```
-
-Run `exciview --help` to list the [batch commands](docs/cli-reference.md).
-For example, `exciview report`, `python -m exciview report` and `exciview-report`
-take the same arguments. Use `exciview RUN_DIRECTORY` for the interactive menu.
+## Python API
 
 In Python, load a state once and reuse it for several analyses.
 

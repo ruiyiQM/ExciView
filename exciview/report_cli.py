@@ -9,11 +9,9 @@ import numpy as np
 
 from . import __version__
 from ._constants import LIBBSE_CHANNELS, RYDBERG_TO_EV
-from .analysis.conditional import (
-    is_abacus_lr_source, load_conditional_state, resolve_degenerate_states,
-)
+from .analysis.conditional import resolve_degenerate_states
+from .load import detect_source, load_conditional_state
 from .analysis.reciprocal import exciton_statistics
-from .data import ExcitonState
 from .io import parse_bse_transition_dipoles
 from .results import (
     ensure_outputs_do_not_overlap_inputs, optional_package_version, output_path,
@@ -26,20 +24,16 @@ def write_exciton_report(run_directory, state_index, output_prefix, retained_mas
                          *, spin=None, bse_mode=None, v_start=None, c_start=None):
     """Write a single-state reciprocal-space bundle from native TDA or LibBSE data."""
     source = Path(run_directory).expanduser()
-    if is_abacus_lr_source(source):
+    kind = detect_source(source)
+    if kind == "abacus-lr":
         raise ValueError("ABACUS LR/BSE reports are unsupported. Use native TDA or LibBSE.")
-    if source.is_file() or (source / "libbse.in").is_file():
-        state = load_conditional_state(
-            source, state_index, producer="libbse", spin=spin, bse_mode=bse_mode,
-            v_start=v_start, c_start=c_start,
-        )
-    else:
+    if kind == "fhiaims":
         if bse_mode not in (None, "tda"):
             raise ValueError("Native FHI-aims ELSI requires TDA. Full-BSE reports require LibBSE.")
-        run = RunMetadata.from_directory(source, allow_kpoint_reordering=True)
         if any(value is not None for value in (spin, v_start, c_start)):
             raise ValueError("--spin, --v-start and --c-start apply to LibBSE inputs.")
-        state = ExcitonState.from_run(run, state_index)
+    state = load_conditional_state(source, state_index, spin=spin, bse_mode=bse_mode,
+                                   v_start=v_start, c_start=c_start)
     prefix = Path(output_prefix).expanduser()
     ensure_outputs_do_not_overlap_inputs(
         [output_path(prefix, ".json"), output_path(prefix, ".npz")], state.input_paths,

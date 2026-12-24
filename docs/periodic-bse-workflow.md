@@ -68,17 +68,25 @@ conduction bands for the electron.
 
 ## 4. Generate and analyze Mulliken requests
 
-Select interactive option 1 and enter a retained probability-mass percentage. ExciView selects the fewest k-points reaching that target and writes `mulliken_snippet.in`. Run those `band_mulliken` requests with a matching calculation, then select option 2 and provide the output pattern and starting sequence number.
+```sh
+exciview mulliken prepare --source RUN --state 0 --retained-mass 0.99
+# Run matching FHI-aims band_mulliken requests from mulliken_snippet.in.
+exciview mulliken run --source RUN --state 0 --files 'RUN/bandmlk*.out' --output-prefix out/mlk
+```
 
-ExciView rejects missing/duplicate files, snippet-label/coordinate mismatches, mismatched file k-point headers, absent or overlapping active bands, inconsistent atoms/orbital columns, conflicting duplicate rows, nonfinite values, and failed population closure before output. Successful analysis writes `exciton_analysis_state_X.dat`, `mulliken_state_X.json`, and `mulliken_state_X.npz` with source hashes and retained/omitted mass.
+Files are matched by fractional coordinates modulo reciprocal lattice vectors.
+Keep one file per requested k-point. Inspect `out/mlk.dat`, `out/mlk.json`
+and `out/mlk.npz` for populations and retained mass. See the
+[Mulliken example](../examples/mulliken/README.md) for a complete dataset.
 
 ## 5. Generate average-density requests
 
-In the same session select option 3 and enter the retained probability-mass target as a percentage. ExciView writes `cube_snippet.in` and reports:
+```sh
+exciview average prepare --source RUN --state 0 --retained-mass 0.99
+```
 
-- full probability mass;
-- retained probability mass;
-- omitted probability mass.
+The default `cube_snippet.in` lists requests and retained and omitted
+weights for both particles. See the [average-density tutorial](tutorials/average-density.md).
 
 Inspect the snippet. Append it to a control file with an explicit, scientifically chosen cube origin, voxel vectors, and dimensions for every request. ExciView does not guess cube geometry. In FHI-aims 260824, `cube origin` is the **grid center** (not the first cube-file point), edge vectors are entered in Å, and `cube_content_unit bohr` selects consistent density/voxel units. Check these semantics for the exact FHI-aims revision in use; a wrong center can generate nonfinite values and will be rejected.
 
@@ -86,11 +94,12 @@ Run FHI-aims with the same geometry, electronic settings, BSE active space, and 
 
 ## 6. Build average electron and hole densities
 
-Run `exciview` on the final directory, load the same state, and choose option 4. Supply the cube content unit explicitly (`bohr^-3` or `angstrom^-3`) and a Python format pattern with band first and k-point second, for example:
-
-```text
-/path/to/run/cube_*_eigenstate_density_{:05d}_spin_1_k_point_{:04d}.cube
+```sh
+exciview average run --source RUN --state 0 --orbitals CUBES --cube-unit bohr^-3
 ```
+
+ExciView reads band and k indices from the density cube filenames.
+Match the unit to your calculation. Pass `--snippet PATH` for a custom request list.
 
 Before either output is written, ExciView requires exactly one finite, nonnegative, nonzero cube per request and identical shape, origin, voxel vectors, cell/PBC, atomic numbers, and positions. It writes:
 
