@@ -135,7 +135,7 @@ pointing `input_dir` at the analysis view, `qp_data` at the checked
 changes. Set `input_format librpa`, `wavefunction_gauge native`,
 and `bse_use_fine_kgrid 0` explicitly. Set `bse_tda` to `tda`, `full` or
 `both`. The requested `--spin singlet` or `--spin triplet` must appear in
-`bse_spin_types`. A list of both channels or the value `both` enables either.
+`bse_spin_types`. Use `singlet triplet` or `singlet,triplet` to enable both.
 
 ## Periodic LibBSE Full-BSE analysis
 

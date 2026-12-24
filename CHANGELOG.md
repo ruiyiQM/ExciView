@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Analyze periodic LibBSE Full-BSE states with ABACUS orbitals. Export
+  reciprocal-space reports, project Mulliken populations and compute average
+  and conditional densities from complex cubes or `NaoProvider`. NTOs require
+  TDA. Full-BSE amplitudes from `abacus_lr` remain inspection-only.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

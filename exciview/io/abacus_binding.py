@@ -13,7 +13,7 @@ import numpy as np
 
 from ..results import sha256_file
 from .abacus import read_stru_out
-from .libbse import LibBSERunMetadata, _CHANNELS, _energy_qp_path, _read_parameters, _spin_types
+from .libbse import LibBSERunMetadata, _CHANNELS, _energy_qp_path, _parse_string_list, _read_parameters
 
 
 def _finite(words, count):
@@ -503,7 +503,7 @@ def _native_control(control, *, mode=None, spin=None):
     if params.get("soc", "0").lower() not in ("0", "false", "f", ".false."):
         raise ValueError("Unsupported SOC in LibBSE control.")
     approximation = params.get("bse_tda", "").lower()
-    channels = set(_spin_types(params.get("bse_spin_types", "")))
+    channels = set(_parse_string_list(params.get("bse_spin_types", "")))
     allowed = channels & {"singlet", "triplet"}
     if (params.get("wavefunction_gauge") != "native" or params.get("bse_use_fine_kgrid") != "0"
             or approximation not in ("tda", "full", "both")
