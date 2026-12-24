@@ -13,12 +13,12 @@ if HAS_SHOWCASE:
 
 
 DTO_FIGURES = {
-    "dto-benzene-population.png": (
+    "dto-benzene-population.webp": (
         "Excited-electron population and top three DTO mode weights during proton passage through benzene",
         "Total excited electrons N_ex(t) and the top three DTO modes during proton passage; "
         "the leading three pairs carry 86.5% of the final excitation.",
     ),
-    "dto-benzene-orbitals.png": (
+    "dto-benzene-orbitals.webp": (
         "Leading hole and excited-electron DTO densities for PySCF benzene with a bare point-charge proton",
         "Part A (fixed benzene 6-31G* basis): the excited electron polarizes toward the "
         "departing bare proton without transferring onto it.",
@@ -27,7 +27,7 @@ DTO_FIGURES = {
         "QBACH modulus cube to unit-normalized density pipeline",
         "",
     ),
-    "dto-qbach-orbitals.png": (
+    "dto-qbach-orbitals.webp": (
         "Leading hole and excited-electron DTO densities from a plane-wave QBACH benzene-plus-proton simulation",
         "Part B (plane-wave QBACH): the leading hole stays on benzene while 41% of the excited "
         "electron rides away captured on the departing proton.",
@@ -63,15 +63,16 @@ class ShowcaseTests(unittest.TestCase):
             out = Path(directory)
             generate_site(repo, out)
             assets = out / "assets/v2"
-            expected_pngs = {
-                f"{Path(name).stem}-{theme}.png"
-                for name in DTO_FIGURES if name.endswith(".png")
+            expected_webps = {
+                f"{Path(name).stem}-{theme}.webp"
+                for name in DTO_FIGURES if name.endswith(".webp")
                 for theme in ("light", "dark")
             }
-            self.assertEqual({p.name for p in assets.glob("dto-*.png")}, expected_pngs)
-            for filename in expected_pngs:
+            self.assertEqual({p.name for p in assets.glob("dto-*.webp")}, expected_webps)
+            for filename in expected_webps:
                 data = (assets / filename).read_bytes()
-                self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"), filename)
+                self.assertEqual(data[:4], b"RIFF", filename)
+                self.assertEqual(data[8:12], b"WEBP", filename)
                 self.assertEqual(data, (repo / "docs/assets" / filename).read_bytes())
             home = (out / "index.html").read_text(encoding="utf-8")
             self.assertNotIn("mathjax", home.lower())

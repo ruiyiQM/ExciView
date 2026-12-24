@@ -9,6 +9,26 @@
   and conditional densities from complex cubes or `NaoProvider`. NTOs require
   TDA. Full-BSE amplitudes from `abacus_lr` remain inspection-only.
 
+- Analyze real-time dynamical transition orbitals with `exciview-dto`,
+  including a QBACH adapter for plane-wave runs.
+- Run report, conditional, nto, dto, import, spectrum and validate through
+  `exciview` or `python -m exciview`. All existing scripts remain available.
+- Expose `load`, `load_states`, `reciprocal`, `conditional_density`, `nto`
+  and `dto` directly from Python's `exciview` package on demand.
+
+### Changed
+
+- Default report retained mass to 0.99 and warn before overwriting an
+  imported LibBSE archive.
+- Ship the DTO tutorial figures as WebP with lossless population plots.
+
+### Fixed
+
+- Preserve dotted output prefixes such as `scan_0.5` across result bundles.
+- Return a failure status for a missing run or invalid state in the menu
+  and exit cleanly on end of input.
+- Accept reordered regular k-point lists for spectra.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

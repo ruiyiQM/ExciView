@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the ExciView showcase and tutorials from committed assets and data.
 
-Render LiF and synthetic MgO densities and copy themed SVGs and DTO PNGs
+Render LiF and synthetic MgO densities and copy themed SVGs and DTO WebP images
 into assets/v2/.
 """
 
@@ -484,8 +484,9 @@ def render_tutorial_with_toc(source: str) -> tuple[str, str]:
     html = re.sub(r'<a href="([^"]+)"', lambda m: f'<a href="{tutorial_href(m[1])}"', html)
     html = re.sub(r"<p>\s*<img\s+([^>]*?)\s*/?>\s*</p>", tutorial_diagram, html)
     for stem, (alt, caption) in TUTORIAL_PLOTS.items():
+        extension = "webp" if stem.startswith("dto-") else "png"
         html = html.replace(
-            f"<!-- EXCIVIEW_FIGURE:{stem} -->", tutorial_figure(stem, "png", alt, caption)
+            f"<!-- EXCIVIEW_FIGURE:{stem} -->", tutorial_figure(stem, extension, alt, caption)
         )
     html = html.replace("<table>", '<div class="table-scroll"><table>').replace(
         "</table>", "</table></div>"
@@ -1503,7 +1504,7 @@ def generate_site(repo_root: Path, out_dir: Path) -> dict:
         "workflow-light.svg",
         "workflow-dark.svg",
         *(f"{stem}-{theme}.svg" for stem in TUTORIAL_DIAGRAMS for theme in ("light", "dark")),
-        *(f"{stem}-{theme}.png" for stem in TUTORIAL_PLOTS if stem.startswith("dto-")
+        *(f"{stem}-{theme}.webp" for stem in TUTORIAL_PLOTS if stem.startswith("dto-")
           for theme in ("light", "dark")),
     ):
         shutil.copyfile(
