@@ -14,8 +14,9 @@ and [result schema](../validation/result-v1.schema.json).
 - zero-based ExciView state/k-point indices and one-based FHI-aims band/k-point indices.
 
 These requirements apply to the native FHI-aims TDA workflow. LibBSE sources also
-accept Full-BSE for reports, FHI-aims Mulliken projections, average densities and
-conditional densities; conditional analysis also accepts molecular Γ-only sources.
+accept Full-BSE for reports, Mulliken projections, average densities and
+conditional densities with FHI-aims or [periodic ABACUS orbitals](abacus.md).
+Molecular Γ-only conditional densities use FHI-aims cubes.
 Both workflows reject shifted or irreducible meshes, SOC, and spin polarization.
 
 For [ABACUS LR-TDDFT and internal BSE](abacus.md#native-lr-tddft-and-internal-bse),
@@ -102,7 +103,8 @@ Full-BSE report, Mulliken and average-density JSON records add
 `bse_approximation="full"`,
 `full_bse_density_definition="unrelaxed_difference_density_attachment_detachment"`,
 `relaxation="unrelaxed"`, `normalization="promotion_number"`, `promotion_number`,
-`x_norm2`, `y_norm2` and `not_marginal_of_conditional_intensity=true`.
+`x_norm2`, `y_norm2`, `symplectic_norm` (their difference) and
+`not_marginal_of_conditional_intensity=true`.
 The report NPZ adds `coefficients_y_real`, `coefficients_y_imag`, `x_weights`
 and `y_weights`. The last two arrays and the JSON transition fields `x_weight`
 and `y_weight` contain raw squared magnitudes. Only their sum divided by
@@ -126,7 +128,7 @@ charge-transfer observables are outside this approximation.
 LibBSE uses the `pv_pc_conj` X convention. Native FHI-aims ELSI uses
 `pv_conj_pc`, so ExciView conjugates its X coefficients before contraction.
 Full-BSE uses canonical X with `ψ_c(r_e) ψ_v*(r_h)` and canonical Y with
-`ψ_v(r_e) ψ_c*(r_h)`. The scalar orbital cubes and amplitudes must share the
+`ψ_v(r_e) ψ_c*(r_h)`. The scalar orbitals and amplitudes must share the
 native band phases. Use `wavefunction_gauge native` when running LibBSE.
 
 The periodic engine accepts a complete unshifted mesh in producer order,
@@ -209,7 +211,7 @@ that previously used the old pin.
 | Load one LibBSE exciton for reciprocal analysis | `exciview-report RUN STATE PREFIX --retained-mass 1` for TDA, with `--spin`, `--v-start` and `--c-start` as needed. Add `--bse-mode full` for a Full-BSE directory. NPZ archives supply their own mode. |
 | Archive distributed amplitudes | `exciview-import-libbse` with one-based band starts. Supply `--states` to export selected original zero-based state indices. |
 | Map `bandmlk*.out` or density cubes to a state | Regenerate the request snippet and supply the complete matching files. Matching uses periodic k-point coordinates and resolves path aliases. Outputs record retained mass and the diagonal-band approximation. |
-| Compute a coherent density with one particle fixed | Use `exciview-conditional run` with native-gauge scalar orbital cubes. Pass `--states` for a degenerate subspace or `--bse-mode full` for a Full-BSE directory. |
+| Compute a coherent density with one particle fixed | Use `exciview-conditional run` with native-gauge scalar orbital cubes or ABACUS NAOs. Pass `--states` for a degenerate subspace or `--bse-mode full` for a Full-BSE directory. |
 
 ## Fixture and redistribution tiers
 

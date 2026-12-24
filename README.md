@@ -41,7 +41,7 @@ For ABACUS, stage LibRPA inputs or read native LR-TDDFT and internal BSE amplitu
 - **[Natural transition orbitals](docs/nto.md)** — Per-k pair weights, coherent marginals and selected pair densities across scalar TDA sources (`exciview-nto`).
 - **[Conditional density & LibBSE import](examples/conditional_density/README.md)** — Coherent fixed-hole or fixed-electron 3D FFT `.npz` / `.cube` densities and validated MPI rank import for TDA and Full-BSE `(X, Y)` amplitudes (`exciview-conditional`, `exciview-import-libbse`, menus 6–7).
 
-Menus **1–5** accept LibBSE TDA and Full-BSE states for reciprocal analysis and FHI-aims Mulliken and density outputs. Full-BSE uses unrelaxed attachment and detachment weights normalized by the promotion number. Conditional density requires native-gauge scalar orbitals. NTOs and ABACUS orbital analyses require TDA. ABACUS Full-BSE X/Y amplitudes are for inspection only. Route 2 requires scalar TDA and a full, unshifted uniform k-mesh. See the [data contract](docs/data-contract.md).
+LibBSE TDA and Full-BSE states support reciprocal reports, Mulliken projections, average densities and coherent conditional densities with FHI-aims or [periodic ABACUS orbitals](docs/abacus.md). The ABACUS route requires a native gauge and a full, unshifted scalar SCF mesh. Full-BSE uses [promotion-normalized attachment and detachment weights](docs/data-contract.md#libbse-full-bse-averages) for diagonal averages and both X and Y amplitudes for conditional intensity. NTOs require TDA. Full-BSE amplitudes from ABACUS’s own LR or internal BSE solver remain inspection-only.
 
 ## Quick Start
 
@@ -86,7 +86,7 @@ exciview-spectrum "$aims" "$out/spectrum.csv" --broadening lorentzian --width 0.
 ## Examples
 
 - **[Conditional density](examples/conditional_density/README.md)** — Real ETH Euler rock-salt LiF (`python examples/conditional_density/run.py /tmp/exciview-lif`).
-- **[ABACUS orbitals](docs/abacus.md)** — Read native cubes or evaluate scalar TDA densities directly from KS coefficients and numerical atomic orbitals with `--orbital-format abacus-nao`.
+- **[ABACUS orbitals](docs/abacus.md)** — Read native cubes or evaluate scalar densities directly from KS coefficients and numerical atomic orbitals with `--orbital-format abacus-nao`.
 - **[Mulliken projections](examples/mulliken/README.md)** — Synthetic MgO (`python examples/mulliken/run.py /tmp/exciview-mgo-mulliken`).
 - **[Average density](examples/average_density/README.md)** — Synthetic MgO (`python examples/average_density/run.py /tmp/exciview-mgo-density`).
 

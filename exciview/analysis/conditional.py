@@ -692,6 +692,13 @@ def resolve_degenerate_states(exciton, *, degeneracy_tol_ev=None):
     return (exciton.id,)
 
 
+def _amplitude_weight(x, y):
+    weight = np.abs(x)**2
+    if y is not None:
+        weight += np.abs(y)**2
+    return weight
+
+
 def _contract_primitive_chunks(x, y, store, kpoints, fixed, fix_particle, fixed_bands, free_bands,
                               fixed_values, read_orbital):
     chunks = _phi_chunks(len(kpoints), store.shape)
@@ -724,7 +731,6 @@ def _contract_primitive_chunks(x, y, store, kpoints, fixed, fix_particle, fixed_
             if fix_particle == "electron":
                 np.conjugate(grid, out=grid)
             acc += weights[i] * grid
-        amplitude_weight = np.abs(x_k)**2
         if y_k is not None:
             cross = fixed_values[k, len(fixed_bands):]
             weights = y_k @ (cross.conj() if fix_particle == "hole" else cross)
@@ -732,8 +738,7 @@ def _contract_primitive_chunks(x, y, store, kpoints, fixed, fix_particle, fixed_
                 if fix_particle == "electron":
                     np.conjugate(grid, out=grid)
                 acc += weight * grid
-            amplitude_weight += np.abs(y_k)**2
-        average += float(left @ amplitude_weight @ right)
+        average += float(left @ _amplitude_weight(x_k, y_k) @ right)
         parseval += float(np.vdot(acc, acc).real)
         start = 0
         for chunk in chunks:
@@ -744,17 +749,26 @@ def _contract_primitive_chunks(x, y, store, kpoints, fixed, fix_particle, fixed_
     return chunks, parseval * dv * len(kpoints), average * len(kpoints) / (dv * math.prod(store.shape))
 
 
-def _nao_vectors(store, x, fixed, particle, fixed_bands, free_bands, fixed_values):
-    """Reduce one TDA state to one moving AO vector per k."""
+def _nao_vectors(store, x, y, fixed, particle, fixed_bands, free_bands, fixed_values):
+    """Reduce X and the band-reversed +Y term to one moving AO vector per k."""
+    bands = [*fixed_bands, *free_bands] if y is not None else fixed_bands
     for k in range(len(x)):
-        fixed_values[k] = store.evaluate(fixed[None], k+1, fixed_bands)[0]
-    c = store.coefficients[:, :, np.array(free_bands)-1]
-    if particle == "hole":
-        weights = np.einsum("kvc,kv->kc", x, fixed_values.conj())
-    else:
-        weights = np.einsum("kvc,kc->kv", x, fixed_values)
-        c = c.conj()
-    return np.einsum("kab,kb->ak", c, weights)
+        fixed_values[k] = store.evaluate(fixed[None], k+1, bands)[0]
+
+    def contract(amplitude, values, moving_bands):
+        c = store.coefficients[:, :, np.array(moving_bands)-1]
+        if particle == "hole":
+            weights = np.einsum("kvc,kv->kc", amplitude, values.conj())
+        else:
+            weights = np.einsum("kvc,kc->kv", amplitude, values)
+            c = c.conj()
+        return np.einsum("kab,kb->ak", c, weights)
+
+    n = len(fixed_bands)
+    vectors = contract(x, fixed_values[:, :n], free_bands)
+    if y is not None:
+        vectors += contract(y.swapaxes(1, 2), fixed_values[:, n:], fixed_bands)
+    return vectors
 
 
 def _nao_chunks(store, vectors, particle, k_norms):
@@ -913,10 +927,10 @@ def compute_conditional_density(
     for state_index, x in enumerate(xs):
         y = ys[state_index] if ys else None
         if nao:
-            vectors = _nao_vectors(store, x, fixed, fix_particle, fixed_bands, free_bands, fixed_values)
+            vectors = _nao_vectors(store, x, y, fixed, fix_particle, fixed_bands, free_bands, fixed_values)
             k_norms = []
             chunks = _nao_chunks(store, vectors, fix_particle, k_norms)
-            state_average = float(np.einsum("kv,kvc,kc->", band_norms[:, :len(vb)], abs(x)**2,
+            state_average = float(np.einsum("kv,kvc,kc->", band_norms[:, :len(vb)], _amplitude_weight(x, y),
                                             band_norms[:, len(vb):])) * exciton.nk / (dv*math.prod(store.shape))
             if density is None and cropped is None:
                 density = np.zeros(full_shape)

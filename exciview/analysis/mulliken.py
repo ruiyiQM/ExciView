@@ -171,7 +171,7 @@ def analyze_mulliken_output(
 
 def analyze_abacus_mulliken(exciton, pbands, stru_out, band_out, *, output_file=None,
                             bundle_prefix=None, force=False, source_root=None):
-    """Contract the complete scalar SCF projection table with TDA marginals."""
+    """Contract the complete scalar SCF projection table with diagonal band marginals."""
     weights = _state_weights(exciton, amplitudes=True)
     pbands, stru_out, band_out = (Path(p).expanduser().resolve()
                                   for p in (pbands, stru_out, band_out))
@@ -249,6 +249,7 @@ def _write_populations(exciton, output, bundle_prefix, force, requests, referenc
                 f"retained_hole={retained_hole:.15g}; "
                 f"retained_electron={retained_electron:.15g}\n"
             )
+            file.write(_full_bse_header(exciton))
             for position, atom in enumerate(reference_atoms):
                 file.write(
                     f"Atom: {atom:<4} H: {hole_atoms[position]:.8f} "

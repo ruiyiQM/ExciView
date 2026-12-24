@@ -126,8 +126,12 @@ class LibBSERunMetadata:
             raise ValueError("LibBSE import requires the regular SCF grid (bse_use_fine_kgrid 0).")
         if params.get("bse_tda", "both").lower() not in (bse_mode, "both"):
             raise ValueError(f"Requested BSE mode {bse_mode!r} is excluded by bse_tda in libbse.in.")
-        if spin not in _parse_string_list(params.get("bse_spin_types", "singlet triplet")):
+        if spin not in _spin_types(params.get("bse_spin_types", "both")):
             raise ValueError(f"Requested spin {spin!r} is excluded by bse_spin_types in libbse.in.")
+        if (data_dir / "abacus_stage.json").is_file():
+            # Reciprocal reports have no orbital provider to validate the staged control.
+            from .abacus_binding import _native_control
+            _native_control(control, mode=bse_mode, spin=spin)
         if not _parse_bool("out_bse_eigenvectors", params.get("out_bse_eigenvectors", "true")):
             raise ValueError("LibBSE import requires out_bse_eigenvectors in libbse.in.")
 
@@ -200,8 +204,9 @@ def _read_parameters(path):
     return params
 
 
-def _parse_string_list(value):
-    return value.lower().replace(",", " ").split()
+def _spin_types(value):
+    channels = value.lower().replace(",", " ").split()
+    return ["singlet", "triplet"] if channels == ["both"] else channels
 
 
 def _parse_bool(key, value):

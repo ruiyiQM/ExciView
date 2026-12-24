@@ -1,6 +1,6 @@
 # Periodic FHI-aims BSE workflow
 
-The native FHI-aims workflow uses spin-unpolarized TDA BSE on a full, unshifted regular k-grid. LibBSE TDA and Full-BSE directories and NPZ archives support reports, FHI-aims Mulliken projections, average densities and conditional densities. For native LR shards, internal BSE and direct orbital evaluation, see the [ABACUS workflow](abacus.md).
+The native FHI-aims workflow uses spin-unpolarized TDA BSE on a full, unshifted regular k-grid. LibBSE TDA and Full-BSE directories and NPZ archives support reports, Mulliken projections, average densities and conditional densities with FHI-aims or periodic ABACUS orbitals. For native LR shards, internal BSE and direct orbital evaluation, see the [ABACUS workflow](abacus.md).
 
 ## 1. Prepare one complete run directory
 

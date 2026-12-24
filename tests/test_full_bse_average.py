@@ -215,7 +215,7 @@ class FullBSEAverageTests(unittest.TestCase):
         self.assertIn("Total Norm: 1.000000", buffer.getvalue())
         self.assertNotIn("[Error]", buffer.getvalue())
 
-    def test_abacus_full_bse_rejected_before_path_prompts(self):
+    def test_abacus_rejects_aims_full_bse_before_path_prompts(self):
         for orbital_format, option in [("abacus", "2"), ("abacus", "4"), ("abacus-nao", "4")]:
             with self.subTest(orbital_format=orbital_format, option=option):
                 output = io.StringIO()
@@ -223,7 +223,7 @@ class FullBSEAverageTests(unittest.TestCase):
                     with redirect_stdout(output):
                         interactive([str(LIF), "--bse-mode", "full", "--spin", "singlet",
                                      "--orbital-format", orbital_format])
-                self.assertIn("[Error] ABACUS projections and densities require TDA.", output.getvalue())
+                self.assertIn("[Error] ABACUS projections and densities require LibRPA inputs.", output.getvalue())
                 self.assertNotIn("Full-BSE: unrelaxed difference", output.getvalue())
                 self.assertEqual([call.args[0] for call in prompts.call_args_list[2:]],
                                  ["Select: ", "Select: "])

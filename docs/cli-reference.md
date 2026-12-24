@@ -31,9 +31,9 @@ exciview [run_directory] \
 
 **Interactive menu options:**
 - `1` — `[Mulliken] Generate Inputs` (FHI-aims or LibBSE)
-- `2` — `[Mulliken] Analyze Output` (FHI-aims, LibBSE, or ABACUS TDA)
+- `2` — `[Mulliken] Analyze Output` (FHI-aims, LibBSE, or ABACUS LR TDA)
 - `3` — `[Volumetric] Generate Inputs (Avg)` (FHI-aims or LibBSE)
-- `4` — `[Volumetric] Sum Cubes (Avg)` / `Average NAO densities` (ABACUS requires TDA)
+- `4` — `[Volumetric] Sum Cubes (Avg)` / `Average NAO densities`
 - `5` — `[Reciprocal] Band/BZ Analysis` (FHI-aims, LibBSE, or ABACUS LR TDA)
 - `6` — `[Conditional] Generate Orbital Cube Inputs` (FHI-aims/LibBSE)
 - `7` — `[Conditional] Calculate Conditional Density` (FHI-aims/LibBSE TDA & Full-BSE)
@@ -42,7 +42,10 @@ exciview [run_directory] \
 *Note:* `--lr-layout`, `--lr-step`, `--ks-dir`, and `--kmesh` apply to ABACUS LR sources only.
 LibBSE also accepts `--spin` and `--bse-mode`. Menus 1–5 support LibBSE
 Full-BSE with [unrelaxed attachment and detachment weights](data-contract.md#libbse-full-bse-averages)
-for reciprocal statistics and FHI-aims projections and cubes.
+for reciprocal statistics and FHI-aims projections and cubes. With
+[ABACUS orbitals](abacus.md#periodic-libbse-full-bse-analysis), use menu 2
+for `pbands1.xml`, menu 4 for cubes or NAOs and `exciview-conditional run`
+for coherent fields. Native ABACUS LR and internal BSE analysis requires TDA.
 
 ---
 

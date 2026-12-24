@@ -158,8 +158,9 @@ def main(argv=None):
             break
         try:
             if opt in {"1", "2", "3", "4", "5"}:
-                if abacus and opt in {"2", "4"} and exciton.bse_approximation == "full":
-                    raise ValueError("ABACUS projections and densities require TDA.")
+                if (abacus and not lr and opt in {"2", "4"}
+                        and getattr(exciton.run_metadata, "input_format", None) != "librpa"):
+                    raise ValueError("ABACUS projections and densities require LibRPA inputs.")
                 reciprocal._state_weights(exciton)
                 if exciton.bse_approximation == "full":
                     print("Full-BSE: unrelaxed difference (attachment/detachment) densities, "

@@ -8,9 +8,9 @@ Band and k IDs start at one. Exciton indices start at zero.
 
 ## Direct numerical atomic orbitals
 
-For scalar native TDA, `abacus-nao` evaluates Bloch orbitals directly from
+For native scalar states, `abacus-nao` evaluates Bloch orbitals directly from
 the solver coefficients and radial tables through g. The conditional and
-NTO commands accept the same orbital options. For example, with a LibBSE
+NTO commands accept the same orbital options. NTOs require TDA. For example, with a LibBSE
 run using the staged solver inputs below,
 
 ```sh
@@ -72,7 +72,7 @@ native = convert_first_k_to_native(raw, "solver/KS_eigenvector_0.txt")
 
 Internal BSE uses `first_k`. The conversion above returns a separate state.
 Ordinary LR already uses native coefficients. Raw full X and Y are available
-for inspection only. Reciprocal weights and NTO singular values need no KS
+for inspection only. TDA reciprocal weights and NTO singular values need no KS
 files. For projections and fields, pass `--ks-dir solver` with `stru_out`,
 `band_out` and `KS_eigenvector_0.txt`. This explicitly converts internal
 BSE TDA using the original `rpa_outdir` exports or the job's `inputs.sha256`.
@@ -133,13 +133,34 @@ LibBSE settings and parameter echo. For analysis, use a copy of `libbse.in`
 pointing `input_dir` at the analysis view, `qp_data` at the checked
 `energy_qp` and `output_dir` at the actual eigenpair files. Record these path
 changes. Set `input_format librpa`, `wavefunction_gauge native`,
-`bse_use_fine_kgrid 0`, `bse_spin_types singlet` and `bse_tda tda` explicitly.
+and `bse_use_fine_kgrid 0` explicitly. Set `bse_tda` to `tda`, `full` or
+`both`. The requested `--spin singlet` or `--spin triplet` must appear in
+`bse_spin_types`. A list of both channels or the value `both` enables either.
+
+## Periodic LibBSE Full-BSE analysis
+
+Directories default to TDA. Select `--bse-mode full` for the X/Y files,
+including when the directory contains both solutions. For example, run the
+following with a singlet state and a 54 × 54 × 54 primitive grid.
 
 ```sh
-python -m exciview.conditional_cli run --source run --state 0 \
+exciview-report run 0 out/report --bse-mode full --spin singlet --retained-mass 1
+exciview run --bse-mode full --orbital-format abacus
+exciview-conditional run --source run --state 0 --bse-mode full \
   --orbital-format abacus --orbitals OUT.get_wf --stru-out OUT.librpa/stru_out.txt \
-  --binding-manifest binding.json --fix hole --atom 1 --output-prefix state0
+  --binding-manifest binding.json --fix hole --atom 1 --output-prefix out/cube
+exciview-conditional run --source run --state 0 --bse-mode full \
+  --orbital-format abacus-nao --orbitals solver --stru scf/STRU --grid 54 54 54 \
+  --fix hole --atom 1 --output-prefix out/nao
 ```
+
+Use `--fix electron` to sample the hole field. Both routes add X and the
+band-reversed +Y amplitude coherently before squaring and normalizing over
+the Born–von Kármán supercell. Compare the two routes at a common grid
+point because only the cube route interpolates the fixed position.
+Full-BSE fields and projections require the original LibBSE control and
+verified source files. For a relocated NPZ, set `--source-root` for
+`exciview-conditional` or pass `source_root` to the analysis functions.
 
 ## Mulliken populations and average densities
 
@@ -149,10 +170,10 @@ for every active valence and conduction band at every k-point. Keep both
 components of each complex orbital. The average and conditional analyses
 use the same cubes. No `get_pchg` calculation or FHI-aims snippet is needed.
 
-Run `exciview run --orbital-format abacus` with the LibBSE directory above.
-Select the state, then choose option 2 for Mulliken populations or option 4
-for average densities. The default format remains `aims`. The equivalent
-Python calls for state zero are
+In the interactive command above, choose option 2 for Mulliken populations
+or option 4 for average densities. Use `--orbital-format abacus-nao` to
+evaluate the average directly from the KS coefficients. The equivalent
+Python calls for Full-BSE state zero with cubes are
 
 ```python
 from exciview.analysis.conditional import load_conditional_state
@@ -160,7 +181,7 @@ from exciview.analysis.mulliken import analyze_abacus_mulliken
 from exciview.analysis.volumetric import sum_abacus_average_density
 from exciview.io.abacus import AbacusCubeProvider
 
-state = load_conditional_state("run", 0)
+state = load_conditional_state("run", 0, bse_mode="full")
 stru = "OUT.librpa/stru_out.txt"
 analyze_abacus_mulliken(state, "OUT.scf/pbands1.xml", stru, "analysis/band_out")
 provider = AbacusCubeProvider("OUT.get_wf", stru, binding_manifest="binding.json")
@@ -180,9 +201,10 @@ The average uses primitive-cell |ψ|² and requires each discrete orbital
 norm to be within 1e-3 of unity. Both `avg_hole_state_0.cube` and
 `avg_elec_state_0.cube` use Bohr geometry. Their density values and the
 `average_density_state_0.npz` arrays use the selected `bohr^-3` or
-`angstrom^-3` unit. Both analyses weight the diagonal bands by |X|²,
-divide by the full retained mass and report zero omitted mass. The JSON
-records the approximation, source hashes and population sums or integrals.
+`angstrom^-3` unit. Both analyses retain all diagonal band weights. They use
+|X|² for TDA and the same [D2 weights](data-contract.md#libbse-full-bse-averages)
+as the reciprocal report for Full-BSE, (|X|² + |Y|²) / N₊. The JSON records
+the approximation, source hashes and population sums or integrals.
 
 ## Coherent marginals and NTO pairs
 

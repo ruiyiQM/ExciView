@@ -4,8 +4,9 @@ from copy import copy
 
 import numpy as np
 
-from abacus_fixture import CELL, Fixture, POINTS, X, structure
+from abacus_fixture import CELL, Fixture, POINTS, X, structure, write_full_bse
 from exciview._constants import BOHR_TO_ANGSTROM as BOHR
+from exciview.analysis import nto
 from exciview.analysis.conditional import compute_conditional_density, load_conditional_state
 from exciview.conditional_cli import main
 from exciview.io.abacus import AbacusCubeProvider
@@ -153,6 +154,44 @@ class CubeTests(Fixture):
         self.assertEqual(read_cube_grid_fast(self.root/"result.cube")[0].shape, (96, 8, 8))
         with self.assertRaises(ValueError):
             self.compute(output_prefix=self.root/"more", write_cube=self.stru, force=True)
+
+    def test_libbse_full_mode_and_spin_binding(self):
+        x = 1.25*X[:, None, None]
+        y = .75*X[::-1, None, None]
+        for spin in ("singlet", "triplet"):
+            control = write_full_bse(self.root, x, y, spin)
+            template = control.read_text()
+            for mode in ("full", "both"):
+                for channels in (spin, "both", "singlet, triplet", "singlet triplet rpa"):
+                    with self.subTest(mode=mode, channels=channels, spin=spin):
+                        control.write_text(template.replace("full", mode).replace(spin, channels))
+                        state = load_conditional_state(self.root, 0, spin=spin, bse_mode="full")
+                        self.assertEqual(state.run_metadata.bse_channel, spin)
+                        self.assertEqual(self.compute(state)["document"]["observable"],
+                                         "conditional_transition_density_intensity")
+                        with self.assertRaisesRegex(ValueError, "TDA"):
+                            nto.from_state(state)
+        control = write_full_bse(self.root, x, y)
+        template = control.read_text()
+        control.write_text(template.replace("full", "both"))
+        (self.root/"Excitation_Energy_singlet.dat").write_text(".2\n")
+        (self.root/"Excitation_Amplitude_singlet_0.dat").write_text("(0,0) (0.6,0) (0,0.8)\n")
+        tda = load_conditional_state(self.root, 0, spin="singlet", bse_mode="tda")
+        self.assertEqual(self.compute(tda)["document"]["bse_approximation"], "tda")
+
+        (self.root/"abacus_stage.json").write_text("{}")
+        for old, new in (("native", "first_k"), ("native", "native\nnspin 2"),
+                         ("kgrid 0", "kgrid 1"), ("full", "tda"), ("singlet", "triplet")):
+            control.write_text(template.replace(old, new))
+            with self.subTest(change=new), self.assertRaises(ValueError):
+                load_conditional_state(self.root, 0, bse_mode="full")
+        control.write_text(template)
+        bz = self.root/"bz_sampling_out"
+        original = bz.read_text()
+        for bad in (original.replace(" 0.0 0 0", " 0.1 0 0"), original.replace("\n3\n", "\n2\n")):
+            bz.write_text(bad)
+            with self.assertRaisesRegex(ValueError, "mesh|grid"):
+                load_conditional_state(self.root, 0, bse_mode="full")
 
     def test_production_restrictions(self):
         control = self.run_files()
