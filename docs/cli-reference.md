@@ -2,6 +2,14 @@
 
 ExciView installs **8 command-line entry points** (defined in [`pyproject.toml`](../pyproject.toml)). All state, k-point, and NTO pair indices are **zero-based** unless explicitly noted as one-based (atom indices and `--v-start`/`--c-start` band indices).
 
+Use `exciview COMMAND` or `python -m exciview COMMAND` with the same arguments
+as the standalone scripts below. Commands are `report`, `conditional`, `nto`,
+`dto`, `import` (for `exciview-import-libbse`), `spectrum` and `validate`.
+For example, `exciview report run 0 scan_0.5` writes `scan_0.5.json` and
+`scan_0.5.npz`. An existing output suffix (`.json`, `.npz`, `.cube`, `.dat` or
+`.csv`) is replaced. Use `exciview run` for the menu in a directory named
+`run`, or `exciview ./report` for a directory named after a command.
+
 ## Command overview
 
 | Command | Purpose | Backends | Outputs |
@@ -26,7 +34,7 @@ exciview [run_directory] \
   [--orbital-format {aims,abacus,abacus-nao}] \
   [--producer {auto,fhiaims,libbse,abacus-lr}] \
   [--lr-layout FILE] [--lr-step N] [--ks-dir DIR] [--kmesh NX NY NZ] \
-  [--spin {singlet,triplet}] [--bse-mode {tda,full}] [--version]
+  [--spin {singlet,triplet,rpa,ipa}] [--bse-mode {tda,full}] [--version]
 ```
 
 **Interactive menu options:**
@@ -141,13 +149,13 @@ Export a single-state reciprocal-space JSON + NPZ result bundle.
 
 ```sh
 exciview-report RUN_DIRECTORY STATE_INDEX OUTPUT_PREFIX \
-  --retained-mass FRACTION \
-  [--spin {singlet,triplet}] [--bse-mode {tda,full}] [--v-start V] [--c-start C] [--force]
+  [--retained-mass FRACTION] \
+  [--spin {singlet,triplet,rpa,ipa}] [--bse-mode {tda,full}] [--v-start V] [--c-start C] [--force]
 ```
 
 - `RUN_DIRECTORY`: native FHI-aims TDA directory, LibBSE directory, or LibBSE NPZ archive.
 - `--bse-mode` defaults to `tda` for directories and the stored mode for archives. Use `full` for LibBSE Full-BSE.
-- `--retained-mass`: required float in `(0, 1]`.
+- `--retained-mass` accepts a fraction in `(0, 1]` and defaults to `0.99`.
 - `--spin`, `--v-start`, and `--c-start` apply to LibBSE inputs only.
 
 ---
@@ -183,6 +191,7 @@ exciview-import-libbse RUN_DIR \
 
 - `--v-start` and `--c-start` are required one-based band starts.
 - Defaults: `--spin singlet`, `--bse-mode tda`, `-o/--output excitons.npz`.
+- An existing archive is overwritten with a warning on standard error.
 - `--states` exports a subset of original zero-based state indices (preserving original IDs inside the NPZ).
 
 ---

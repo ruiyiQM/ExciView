@@ -43,7 +43,7 @@ from ..io.libbse import (
     _validate_ks_eigenvectors,
 )
 from ..results import (
-    _publish_files, ensure_outputs_do_not_overlap_inputs, sha256_file, write_result_bundle,
+    _publish_files, ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle,
 )
 from ..run import RunMetadata, _read_aims_output
 
@@ -1407,9 +1407,9 @@ def validate_conditional_producer(run_or_orbital_dir, *, orbitals_dir=None,
 
 def _write_outputs(prefix, arrays, document, cube, unit, crop, mesh, store, input_paths, legacy, force):
     prefix = Path(prefix).expanduser().absolute()
-    npz = prefix.with_suffix(".npz")
-    json_path = prefix.with_suffix(".json")
-    cube_path = (prefix.with_suffix(".cube") if cube is True else
+    npz = output_path(prefix, ".npz")
+    json_path = output_path(prefix, ".json")
+    cube_path = (output_path(prefix, ".cube") if cube is True else
                  Path(cube).expanduser().absolute() if cube else None)
     outputs = [npz] if legacy else [npz, json_path]
     if cube_path is not None:

@@ -17,7 +17,7 @@ from exciview.io.abacus_binding import validate_route
 from exciview.io.aims_parser import parse_control_for_cubes
 from exciview.io.cube_tools import ASE_AVAILABLE, read_cube_grid, write_bvk_cube, write_cube
 from exciview.results import (
-    _publish_files, ensure_outputs_do_not_overlap_inputs, sha256_file, write_result_bundle,
+    _publish_files, ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle,
 )
 
 
@@ -231,7 +231,7 @@ def _average_paths(exciton, output_directory, bundle_prefix, force):
     outputs = list(output_paths.values())
     if bundle_prefix is not None:
         prefix = Path(bundle_prefix).expanduser()
-        outputs.extend((prefix.with_suffix(".json"), prefix.with_suffix(".npz")))
+        outputs.extend((output_path(prefix, ".json"), output_path(prefix, ".npz")))
     if not force:
         existing = [str(path) for path in output_paths.values() if path.exists()]
         if existing:

@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__
+from ._constants import LIBBSE_CHANNELS
 from .analysis import nto
 from .conditional_cli import add_orbital_options, add_producer_options, nao_provider, producer_options
 from .analysis.conditional import (
@@ -17,7 +18,7 @@ from .analysis.conditional import (
 from .io.abacus import AbacusCubeProvider
 from .io.abacus_binding import validate_route
 from .io.cube_tools import write_bvk_cube
-from .results import ensure_outputs_do_not_overlap_inputs, sha256_file, write_result_bundle
+from .results import ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle
 
 
 class _CheckedOrbitals:
@@ -89,7 +90,7 @@ def _fields(args, state, result, points, prefix, temporary, document, inputs):
 
     def stage(label, densities):
         for particle, density in zip(("hole", "electron"), densities):
-            path = prefix.with_suffix(f".{label}.{particle}.cube")
+            path = output_path(prefix, f".{label}.{particle}.cube")
             tmp = temporary / path.name
             write_bvk_cube(tmp, density, store.origin, store.spacing,
                            *(store.geometry_atoms or store.atoms), periodic=store.periodic,
@@ -151,19 +152,19 @@ def _run(args):
             staged = _fields(args, state, result, points, prefix, Path(tmp), document, inputs)
             mass = float(sum(result.weights[k, i] for k, i in args.pair))
             document.update(pair_retained_mass=mass, pair_omitted_mass=max(0., result.norm2 - mass))
-        outputs = [prefix.with_suffix(".json"), prefix.with_suffix(".npz")]
+        outputs = [output_path(prefix, ".json"), output_path(prefix, ".npz")]
         ensure_outputs_do_not_overlap_inputs(outputs + [p for _, p in staged], inputs)
         document["source_sha256"] = {str(p): sha256_file(p) for p in sorted(inputs)}
         return write_result_bundle(prefix, document, arrays, force=args.force, staged_files=staged)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog="exciview-nto"):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     run = parser.add_subparsers(required=True).add_parser("run", help=__doc__)
     run.add_argument("--source", required=True, help="Run directory or LibBSE NPZ")
     add_producer_options(run)
     run.add_argument("--state", type=int, required=True, help="Zero-based exciton index")
-    run.add_argument("--spin", choices=("singlet", "triplet", "rpa", "ipa"))
+    run.add_argument("--spin", choices=LIBBSE_CHANNELS)
     run.add_argument("--bse-mode", choices=("tda", "full"))
     run.add_argument("--v-start", type=int)
     run.add_argument("--c-start", type=int)

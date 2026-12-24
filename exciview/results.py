@@ -10,6 +10,14 @@ from pathlib import Path
 import numpy as np
 
 
+def output_path(prefix, suffix):
+    """Preserve dots in run labels while replacing a known output extension."""
+    prefix = Path(prefix)
+    if prefix.suffix in {".json", ".npz", ".cube", ".dat", ".csv"}:
+        return prefix.with_suffix(suffix)
+    return prefix.with_name(prefix.name + suffix)
+
+
 def optional_package_version(name):
     """Return the installed distribution version without importing the package."""
     try:
@@ -95,8 +103,8 @@ def _publish_files(staged_files, force=False):
 def write_result_bundle(prefix, document, arrays, force=False, staged_files=()):
     """Atomically publish staged outputs and a hash-linked JSON+NPZ bundle."""
     prefix = Path(prefix).expanduser().absolute()
-    json_path = prefix.with_suffix(".json")
-    npz_path = prefix.with_suffix(".npz")
+    json_path = output_path(prefix, ".json")
+    npz_path = output_path(prefix, ".npz")
     if not force and (_path_exists(json_path) or _path_exists(npz_path)):
         raise ValueError(f"Result bundle already exists for prefix: {prefix}")
     if document.get("schema_version") != 1:

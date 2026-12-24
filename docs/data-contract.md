@@ -8,7 +8,7 @@ and [result schema](../validation/result-v1.schema.json).
 ## Supported calculation
 
 - periodic, spin-unpolarized, Tamm--Dancoff BSE;
-- one full, unshifted regular k-grid in FHI-aims z-fastest order;
+- one full, unshifted regular k-grid (z-fastest by default in `RunMetadata.from_directory`). Reports and spectra also accept reordered grids.
 - contiguous active valence and conduction bands straddling the occupied-band edge;
 - ELSI CSC BSE eigenvectors, real or complex, little- or big-endian;
 - zero-based ExciView state/k-point indices and one-based FHI-aims band/k-point indices.

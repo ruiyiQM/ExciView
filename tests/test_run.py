@@ -441,6 +441,18 @@ class RunMetadataTests(unittest.TestCase):
                 self.assertEqual(spectrum_main([str(directory), str(output), *options]), 0)
             self.assertTrue(output.is_file())
 
+    def test_spectrum_is_invariant_to_regular_k_point_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "spectrum.csv"
+            args = (directory, path, "gaussian", 0.2, 1., 3.)
+            write_run(directory)
+            write_spectrum_csv(*args)
+            expected = path.read_bytes()
+            write_run(directory, AIMS_OUTPUT.replace("at 0.000000", "at -0.500000")
+                      .replace("at 0.500000", "at 0.000000"))
+            write_spectrum_csv(*args, force=True)
+            self.assertEqual(path.read_bytes(), expected)
+
     def test_report_accepts_reordered_native_k_points_and_flags_degeneracy(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

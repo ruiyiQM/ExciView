@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from ._constants import LIBBSE_CHANNELS
 from .analysis.conditional import (
     compute_conditional_density,
     load_conditional_states,
@@ -13,7 +14,7 @@ from .analysis.conditional import (
 )
 from .io.abacus import AbacusCubeProvider
 from .io.abacus_nao import NaoProvider
-from .results import ensure_outputs_do_not_overlap_inputs
+from .results import ensure_outputs_do_not_overlap_inputs, output_path
 
 
 def add_producer_options(parser):
@@ -59,8 +60,8 @@ def nao_provider(args):
     )
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog="exciview-conditional"):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
     prepare = commands.add_parser("prepare", help="Generate FHI-aims orbital cube requests")
@@ -98,7 +99,7 @@ def main(argv=None):
     fixed.add_argument("--position", nargs=3, type=float, help="Fixed position in Å")
     fixed.add_argument("--atom", type=int, help="One-based atom index")
     run.add_argument("--offset", nargs=3, type=float, help="Cartesian offset from the atom in Å")
-    run.add_argument("--spin", choices=("singlet", "triplet", "rpa", "ipa"))
+    run.add_argument("--spin", choices=LIBBSE_CHANNELS)
     run.add_argument("--bse-mode", choices=("tda", "full"))
     run.add_argument("--v-start", type=int, help="First retained valence band for a LibBSE run")
     run.add_argument("--c-start", type=int, help="First virtual band for a LibBSE run")
@@ -166,13 +167,13 @@ def main(argv=None):
             prefix = Path(args.output_prefix).expanduser()
             source = Path(args.source).expanduser().resolve()
             if source.is_file():
-                outputs = [prefix.with_suffix(".npz")]
+                outputs = [output_path(prefix, ".npz")]
                 if not args.legacy_npz_only:
-                    outputs.append(prefix.with_suffix(".json"))
+                    outputs.append(output_path(prefix, ".json"))
                 if isinstance(args.write_cube, str):
                     outputs.append(args.write_cube)
                 elif args.write_cube:
-                    outputs.append(prefix.with_suffix(".cube"))
+                    outputs.append(output_path(prefix, ".cube"))
                 ensure_outputs_do_not_overlap_inputs(outputs, [source])
             result = compute_conditional_density(
                 states, orbitals, fix_particle=args.fix, position=args.position,

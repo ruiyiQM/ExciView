@@ -84,7 +84,7 @@ class AverageDensityTests(unittest.TestCase):
                     exciton,
                     pattern,
                     snippet,
-                    bundle_prefix=directory / "density-result",
+                    bundle_prefix=directory / "scan_0.5",
                     density_unit="angstrom^-3",
                 )
 
@@ -109,6 +109,8 @@ class AverageDensityTests(unittest.TestCase):
             self.assertEqual(bundle["density_unit"], "angstrom^-3")
             self.assertAlmostEqual(bundle["integrals"]["hole"], 180.0, places=4)
             self.assertAlmostEqual(bundle["integrals"]["electron"], 360.0, places=4)
+            self.assertEqual(report["bundle"]["json"].name, "scan_0.5.json")
+            self.assertEqual(report["bundle"]["npz"].name, "scan_0.5.npz")
             with np.load(report["bundle"]["npz"]) as arrays:
                 np.testing.assert_allclose(arrays["hole_density"], 1.5)
                 np.testing.assert_allclose(arrays["electron_density"], 3.0)

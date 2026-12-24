@@ -17,7 +17,7 @@ from exciview.io.aims_parser import (
     parse_mulliken_requests,
 )
 from exciview.results import (
-    _publish_files, ensure_outputs_do_not_overlap_inputs, sha256_file, write_result_bundle,
+    _publish_files, ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle,
 )
 
 
@@ -66,7 +66,7 @@ def analyze_mulliken_output(
     outputs = [output]
     if bundle_prefix is not None:
         prefix = Path(bundle_prefix).expanduser()
-        outputs.extend((prefix.with_suffix(".json"), prefix.with_suffix(".npz")))
+        outputs.extend((output_path(prefix, ".json"), output_path(prefix, ".npz")))
 
     snippet_requests = parse_mulliken_requests(snippet_file)
     requests = [index for index, _ in snippet_requests]
@@ -200,7 +200,7 @@ def analyze_abacus_mulliken(exciton, pbands, stru_out, band_out, *, output_file=
     output = Path(output_file or f"exciton_analysis_state_{exciton.id}.dat").expanduser().absolute()
     prefix = Path(bundle_prefix or output.parent/f"mulliken_state_{exciton.id}").expanduser()
     ensure_outputs_do_not_overlap_inputs(
-        [output, prefix.with_suffix(".json"), prefix.with_suffix(".npz")], sources,
+        [output, output_path(prefix, ".json"), output_path(prefix, ".npz")], sources,
     )
     return _write_populations(
         exciton, output, prefix, force, list(range(exciton.nk)), atoms, tuple(sorted(sources)),

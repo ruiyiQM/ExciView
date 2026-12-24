@@ -1,9 +1,12 @@
 """Interactive command-line entry point for ExciView."""
 
 import argparse
+import sys
+from importlib import import_module
 from pathlib import Path
 
 from exciview import __version__
+from exciview._constants import LIBBSE_CHANNELS
 from exciview.analysis import conditional, mulliken, reciprocal, volumetric
 from exciview.conditional_cli import add_producer_options, producer_options
 from exciview.data import ExcitonState
@@ -69,14 +72,44 @@ def _conditional_density(exciton, source):
     print("Wrote " + ", ".join(paths) + ".")
 
 
+_COMMANDS = {
+    "report": "report_cli",
+    "conditional": "conditional_cli",
+    "nto": "nto_cli",
+    "dto": "dto_cli",
+    "import": "io.libbse",
+    "spectrum": "spectrum_cli",
+    "validate": "validate",
+}
+
+
 def main(argv=None):
-    """Collect calculation metadata, load an exciton, and run the selected analysis."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    """Forward a batch command or start the interactive menu."""
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in _COMMANDS:
+        command = argv[0]
+        module = import_module(f"exciview.{_COMMANDS[command]}")
+        return module.main(argv[1:], prog=f"exciview {command}")
+    try:
+        return _interactive(argv)
+    except EOFError:
+        print()
+        return 0
+
+
+def _interactive(argv):
+    parser = argparse.ArgumentParser(
+        prog="exciview",
+        description="Open the interactive menu with exciview [run_directory].",
+        epilog="Batch commands: exciview <command> ...\n  " + ", ".join(_COMMANDS)
+               + "\nRun exciview <command> --help for details.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("run_directory", nargs="?", help="Completed FHI-aims, LibBSE or ABACUS LR run or LibBSE NPZ")
     parser.add_argument("--orbital-format", choices=("aims", "abacus", "abacus-nao"), default="aims",
                         help="Producer for Mulliken and average-density analysis")
     add_producer_options(parser)
-    parser.add_argument("--spin", choices=("singlet", "triplet"))
+    parser.add_argument("--spin", choices=LIBBSE_CHANNELS)
     parser.add_argument("--bse-mode", choices=("tda", "full"))
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
@@ -87,7 +120,10 @@ def main(argv=None):
 
     source = Path(args.run_directory or input("FHI-aims/LibBSE run or LibBSE NPZ [.]: ").strip()
                   or ".").expanduser()
-    archive = source.suffix == ".npz" and not source.expanduser().is_dir()
+    if not source.exists():
+        print(f"[Error] Run directory or archive does not exist: {source}", file=sys.stderr)
+        return 1
+    archive = source.suffix == ".npz" and not source.is_dir()
     libbse_run = (source / "libbse.in").is_file()
 
     lr = args.producer == "abacus-lr" or conditional.is_abacus_lr_source(source)
@@ -108,7 +144,7 @@ def main(argv=None):
         try:
             s_idx = int(input(prompt))
         except ValueError:
-            return print("[Error] State index must be an integer.")
+            raise ValueError("State index must be an integer.") from None
         if lr:
             exciton = conditional.load_conditional_state(
                 source, s_idx, spin=args.spin, bse_mode=args.bse_mode, **producer_options(args),
@@ -129,10 +165,11 @@ def main(argv=None):
             _print_run_summary(exciton.run_metadata)
         else:
             if not 0 <= s_idx < metadata.dimension:
-                return print(f"[Error] State index must be in [0, {metadata.dimension - 1}].")
+                raise ValueError(f"State index must be in [0, {metadata.dimension - 1}].")
             exciton = ExcitonState.from_run(metadata, s_idx)
     except (OSError, ValueError, KeyError) as error:
-        return print(f"[Error] {error}")
+        print(f"[Error] {error}", file=sys.stderr)
+        return 1
 
     while True:
         print("\n--- Menu ---")
@@ -155,7 +192,7 @@ def main(argv=None):
         opt = input("Select: ").strip()
 
         if opt == "0":
-            break
+            return 0
         try:
             if opt in {"1", "2", "3", "4", "5"}:
                 if (abacus and not lr and opt in {"2", "4"}
@@ -221,4 +258,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

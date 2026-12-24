@@ -58,6 +58,23 @@ exciview-conditional run \
   --output-prefix /tmp/lif-conditional --write-cube --crop-cells 2 2 2
 ```
 
+Run `exciview --help` to list the [batch commands](docs/cli-reference.md).
+For example, `exciview report`, `python -m exciview report` and `exciview-report`
+take the same arguments. Use `exciview RUN_DIRECTORY` for the interactive menu.
+
+In Python, load a state once and reuse it for several analyses.
+
+```python
+import exciview
+
+state = exciview.load("examples/conditional_density/input", 0)
+weights = exciview.reciprocal(state)["k_weights"]
+pairs = exciview.nto(state)
+```
+
+Use `exciview.load_states` and `exciview.conditional_density` for a group
+of states, or `exciview.dto` for real-time occupied orbitals.
+
 Run the full regression suite from the repository root with ASE and SciPy installed.
 
 ```sh

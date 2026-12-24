@@ -6,6 +6,7 @@ import math
 import os
 import re
 import struct
+import sys
 import tempfile
 import warnings
 import zlib
@@ -17,14 +18,14 @@ from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 
-from .._constants import LIBBSE_OCCUPATION_TOLERANCE, RYDBERG_TO_EV
+from .._constants import LIBBSE_CHANNELS, LIBBSE_OCCUPATION_TOLERANCE, RYDBERG_TO_EV
 from ..data import KPoint
 from ..results import _publish_files, ensure_outputs_do_not_overlap_inputs, sha256_file
 from .aims_parser import _mulliken_kpoint, _parse_mulliken_block_lines
 
 
 ASCII_NORM_ATOL = 2e-6
-_CHANNELS = ("singlet", "triplet", "rpa", "ipa")
+_CHANNELS = LIBBSE_CHANNELS
 _AMPLITUDE_TRANSLATION = str.maketrans("(),", "   ")
 _BASIS_INTEGER = re.compile(rb"\s*([+-]?[0-9]+)")
 
@@ -733,6 +734,8 @@ def convert_libbse_to_npz(run_dir, output, v_start, c_start, spin="singlet",
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:
         staged = Path(directory) / "excitons.npz"
         np.savez(staged, **arrays)
+        if output.is_file() and not output.is_symlink():
+            print(f"Warning: overwriting existing archive {output}", file=sys.stderr)
         _publish_files([(staged, output)], force=True)
     return {
         "states": energies.size,
@@ -744,8 +747,8 @@ def convert_libbse_to_npz(run_dir, output, v_start, c_start, spin="singlet",
     }
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog="exciview-import-libbse"):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     parser.add_argument("run_dir")
     parser.add_argument("--v-start", type=int, required=True)
     parser.add_argument("--c-start", type=int, required=True)

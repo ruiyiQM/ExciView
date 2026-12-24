@@ -154,7 +154,7 @@ class QBACHTests(unittest.TestCase):
                 "--cubes-dir",
                 str(self.root),
                 "--output-prefix",
-                str(self.root / "out"),
+                str(self.root / "out.npz"),
                 "--write-density-cubes",
             ]
         )
@@ -164,6 +164,7 @@ class QBACHTests(unittest.TestCase):
         (entry,) = doc["cubes"]
         self.assertEqual(entry["field_representation"], "modulus")
         self.assertEqual(entry["output"]["field_representation"], "density")
+        self.assertEqual(entry["output"]["file"], "out.hole.0000001.density.cube")
         path = self.root / entry["output"]["file"]
         density, header = read_cube_grid_fast(path)
         np.testing.assert_allclose(density.ravel(), [0.18, 0.32])

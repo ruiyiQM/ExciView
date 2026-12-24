@@ -308,8 +308,8 @@ def validate_run(directory, manifest_file):
     return result
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog="exciview-validate"):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     parser.add_argument("run_directory")
     parser.add_argument("manifest")
     parser.add_argument("--json", action="store_true", help="Write the result as JSON")

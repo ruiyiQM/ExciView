@@ -10,7 +10,7 @@ import numpy as np
 from . import __version__
 from .analysis import dto
 from .io.qbach import parse_qbach_log, qbach_amplitude_cube_to_density
-from .results import ensure_outputs_do_not_overlap_inputs, sha256_file, write_result_bundle
+from .results import ensure_outputs_do_not_overlap_inputs, output_path, sha256_file, write_result_bundle
 
 
 def _run(args, source, document):
@@ -82,7 +82,7 @@ def _import(args, source, document, prefix, temporary, inputs, staged):
             _, info = qbach_amplitude_cube_to_density(path, output)
             info["file"] = str(path)
             if output:
-                destination = prefix.parent / f"{prefix.name}.{path.stem}.density.cube"
+                destination = output_path(prefix, f".{path.stem}.density.cube")
                 staged.append((output, destination))
                 info["output"] = dict(
                     file=destination.name, field_representation="density", sha256=sha256_file(output)
@@ -108,7 +108,7 @@ def _bundle(args):
             arrays = _run(args, source, document)
         else:
             arrays = _import(args, source, document, prefix, Path(tmp), inputs, staged)
-        outputs = [prefix.with_suffix(s) for s in (".json", ".npz")]
+        outputs = [output_path(prefix, s) for s in (".json", ".npz")]
         ensure_outputs_do_not_overlap_inputs(outputs + [p for _, p in staged], inputs)
         document.update({key: value.tolist() for key, value in arrays.items() if value.ndim <= 2})
         hashes = {str(path): sha256_file(path) for path in inputs}
@@ -120,8 +120,8 @@ def _bundle(args):
         return write_result_bundle(prefix, document, arrays, force=args.force, staged_files=staged)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog="exciview-dto"):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="Analyze occupied orbitals or occupied overlaps.")
     run.add_argument("--source", required=True)

@@ -173,7 +173,7 @@ from a rock-salt LiF calculation on ETH Euler. [Examples](../examples/)
 | Message or symptom | Meaning and action |
 | --- | --- |
 | `Incomplete FHI-aims run` | Use a normally completed run; do not mix partial outputs. |
-| k-point order/grid error | Check mesh completeness and Γ centering. Report, spectrum, and average-density workflows use the native z-fastest order. |
+| k-point order/grid error | Check mesh completeness and Γ centering. Reports and spectra accept reordered regular grids. For average densities, match cube indices to the run’s k-point list. |
 | ELSI dimension or normalization error | The binary does not belong to the detected active space/run, or the exporter is invalid. |
 | `Missing cube` | Generate the exact `(band, k-point)` request from the snippet. |
 | `Ambiguous cube mapping` | Tighten the glob or remove duplicate artifacts. |
