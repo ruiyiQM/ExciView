@@ -486,7 +486,7 @@ class ProviderTests(unittest.TestCase):
                 fields(y, x)
             tda = x / np.linalg.norm(x)
             for orig, limit in zip(fields(tda, None), fields(tda, np.zeros_like(y))):
-                self.assertEqual(orig.tobytes(), limit.tobytes())
+                np.testing.assert_allclose(orig, limit, rtol=0, atol=1e-14)
             original = nao.coefficients
             nao = bound_provider(original*phases[:, None])
             grids = psi

@@ -184,6 +184,9 @@ class CubeTests(Fixture):
                 if gauge == "first_k":
                     with self.assertRaisesRegex(ValueError, "native"):
                         sum_abacus_average_density(state, self.store(), output_directory=self.root)
+                if spin == "rpa":
+                    with self.assertRaisesRegex(ValueError, "matching BSE mode and spin"):
+                        sum_abacus_average_density(state, self.store(), output_directory=self.root)
 
     def test_libbse_full_mode_and_spin_binding(self):
         x = 1.25*X[:, None, None]
