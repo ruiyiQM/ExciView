@@ -18,14 +18,8 @@ In this tutorial you will:
 
 ## Prerequisites
 
-Writing `.cube` files requires **ASE**. Install ExciView with optional dependencies from the
-repository root:
-
-```sh
-python -m pip install ".[full]"
-```
-
-*(Without `[full]`, `exciview-report` still works, while menu `4` raises `ImportError: ASE is required for cube operations.`)*
+Python and NumPy suffice for all ExciView analyses, including cube I/O.
+Install from the repository root with `python -m pip install .`.
 
 ---
 
@@ -109,15 +103,15 @@ output cube eigenstate_density 40
 
 ### Step 3 — Sum cubes with `exciview`
 
-Run `exciview` from the **same working directory** containing `cube_snippet.in`, load the same run
-and state index, and select **`4`** (`[Volumetric] Sum Cubes (Avg)`):
+From the directory containing `cube_snippet.in`, run
 
-1. Enter a Python format pattern with **band index first** and **1-based k-point index second**:
-   ```text
-   /path/to/run/cube_*_eigenstate_density_{:05d}_spin_1_k_point_{:04d}.cube
-   ```
-2. Declare the cube density unit explicitly: `bohr^-3` (if you used `cube_content_unit bohr`) or
-   `angstrom^-3`.
+```sh
+exciview average run --source RUN --state 0 --orbitals CUBES --cube-unit bohr^-3
+```
+
+Match `--cube-unit` to your input (`bohr^-3` or `angstrom^-3`). For a
+Full-BSE run include `--bse-mode full`. Menu 4 accepts either a directory
+or a filename pattern with band first and k-point second.
 
 ExciView checks that all requested `.cube` files share the same grid and writes
 `avg_hole_state_X.cube`, `avg_elec_state_X.cube`, `average_density_state_X.json`, and
@@ -181,7 +175,6 @@ preserves your exact unit in the output `.cube` files and validates `integrals.{
 
 | Error or symptom | Cause | Fix |
 | --- | --- | --- |
-| `ImportError: ASE is required for cube operations.` | Installed without optional dependencies | Install `python -m pip install ".[full]"`. |
 | `Missing cube for band B, k-point K` | Format placeholders swapped or missing cube | Put `{:05d}` (band) **first** and `{:04d}` (1-based k-point) **second**. |
 | `Ambiguous cube mapping` | Glob matched multiple runs in one folder | Tighten directory/prefix or separate old cubes. |
 | `grid/atoms differ` | Cubes exported on mismatched grids | Re-export all cubes with one identical grid block. |

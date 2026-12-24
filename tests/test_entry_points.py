@@ -203,3 +203,17 @@ assert callable(exciview.load)
             shutil.copy(self.root / "bandmlk99.out", self.root / "bandmlk1.out")
             self.assertEqual(main([*args, "--force"]), 1)
             self.assertIn("Ambiguous", err.getvalue())
+
+    def test_average_directory_and_dotted_output(self):
+        example = ROOT / "examples/average_density"
+        source = str(example / "input")
+        args = ["average", "run", "--source", source, "--orbitals", source,
+                "--cube-unit", "bohr^-3", "--output-prefix", str(self.root / "scan_0.5")]
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(args), 0, err.getvalue())
+            self.assertEqual(main(args), 1)
+            self.assertEqual(main([*args, "--force"]), 0)
+        for path in (example / "expected").glob("*.cube"):
+            self.assertEqual((self.root / path.name).read_bytes(), path.read_bytes())
+        doc = json.loads((self.root / "scan_0.5.json").read_text())
+        self.assertEqual(doc["arrays"]["file"], "scan_0.5.npz")

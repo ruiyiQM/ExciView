@@ -15,7 +15,7 @@ import numpy as np
 from .analysis.mulliken import analyze_mulliken_output
 from .analysis.volumetric import generate_cube_inputs, sum_average_density
 from .data import ExcitonState
-from .io.cube_tools import read_cube_grid
+from .io.cube_tools import read_cube_grid_fast
 from .io.elsi import read_elsi_state_norms
 from .results import sha256_file
 from .run import RunMetadata
@@ -114,7 +114,8 @@ def _validate_average_density(directory, metadata, config, hashed_files):
                     raise ValueError(f"Average-density {label} {key} mismatch.")
             if actual_report["request_count"] != expected["request_count"]:
                 raise ValueError(f"Average-density {label} request count mismatch.")
-            data, _, origin, spacing = read_cube_grid(actual_report["output"])
+            data, header = read_cube_grid_fast(actual_report["output"])
+            origin, spacing = header.origin_angstrom, header.voxel_vectors_angstrom
             if list(data.shape) != expected["shape"]:
                 raise ValueError(f"Average-density {label} shape mismatch.")
             digest = _density_sha256(data)

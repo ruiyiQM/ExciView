@@ -23,8 +23,8 @@ ExciView analyzes excitons and natural transition orbitals (NTOs) from **FHI-aim
 
 ## Quick Start
 
-In two minutes, inspect the bundled LiF calculation, export the first state
-and export the electron distribution with the hole fixed near atom 2.
+Every ExciView analysis runs on Python and NumPy alone. In two minutes,
+inspect the bundled LiF calculation and export the first state and the electron distribution with the hole fixed near atom 2.
 Run these commands from a checkout with Python 3.9 or newer.
 
 ```sh
@@ -89,10 +89,10 @@ pairs = exciview.nto(state)
 Use `exciview.load_states` and `exciview.conditional_density` for a group
 of states, or `exciview.dto` for real-time occupied orbitals.
 
-Run the full regression suite from the repository root with ASE and SciPy installed.
+Run the regression suite from the repository root. The showcase tests use the optional Pages dependencies.
 
 ```sh
-python -m pip install -e ".[full]"
+python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
@@ -100,7 +100,7 @@ python -m unittest discover -s tests -v
 <summary>Alternative installs &amp; native FHI-aims walkthrough</summary>
 
 - **Editable or GitHub install:** `python -m pip install -e .` or `python -m pip install git+https://github.com/ruiyiQM/ExciView.git`
-- **Dependencies:** `python -m pip install .` installs the NumPy-only core. `python -m pip install ".[full]"` adds ASE for average-density cubes and SciPy for the sparse ELSI API.
+- **Dependencies:** `python -m pip install ".[scipy]"` adds the optional sparse ELSI reader. The `full` extra remains an alias for `scipy`.
 - **Inside HGAQ/LibBSE:** `bash examples/09_libbse_exciview_analysis/run_examples.sh` (pass `--numpy-only` for LiF conditional density only)
 - **Native FHI-aims ELSI walkthrough** (`tests/fixtures/synthetic_periodic` — in interactive `exciview`, select state `0` and menu `5`, which is read-only and requires no orbital cubes, then `0` to exit):
 

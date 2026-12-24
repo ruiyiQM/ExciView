@@ -27,9 +27,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-ase = ["ase"]
 scipy = ["scipy"]
-full = ["scipy", "ase"]
+full = ["scipy"]
 
 [project.urls]
 Homepage = "https://github.com/ruiyiQM/ExciView#readme"

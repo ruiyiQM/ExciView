@@ -101,7 +101,7 @@ exciview average run --source RUN --state 0 --orbitals CUBES --cube-unit bohr^-3
 ExciView reads band and k indices from the density cube filenames.
 Match the unit to your calculation. Pass `--snippet PATH` for a custom request list.
 
-Before either output is written, ExciView requires exactly one finite, nonnegative, nonzero cube per request and identical shape, origin, voxel vectors, cell/PBC, atomic numbers, and positions. It writes:
+Before either output is written, ExciView requires exactly one finite, nonnegative, nonzero cube per request and identical shape, origin, voxel vectors, cell, atomic numbers, and positions. It writes:
 
 - `avg_hole_state_X.cube` and `avg_elec_state_X.cube`;
 - `average_density_state_X.json` and `average_density_state_X.npz`, including explicit units and density integrals.
@@ -109,7 +109,7 @@ Before either output is written, ExciView requires exactly one finite, nonnegati
 Each density is divided by its retained probability mass. The Mulliken and
 average-density bundles identify their incoherent marginals with
 `approximation="diagonal_band_approximation"` and `incoherent_marginal=true`.
-Average-density cube I/O requires ASE.
+All analyses, including cube I/O, require only Python and NumPy.
 
 ## 7. Compute a conditional density
 

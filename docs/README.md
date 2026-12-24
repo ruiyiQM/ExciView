@@ -25,9 +25,9 @@ Use the [CLI reference](cli-reference.md) for input requirements and the [period
 
 | Section | Guide | Scope |
 | --- | --- | --- |
-| **1. Overview & Quick Start** | [README.md](../README.md) | Installation (`pip install .` / `.[full]`), LiF benchmark, and interactive walkthrough |
+| **1. Overview & Quick Start** | [README.md](../README.md) | Installation (`pip install .`, NumPy only), LiF benchmark, and interactive walkthrough |
 | **2. Theory & Conventions** | [theory.md](theory.md) | Equations for coherent conditional density (TDA & Full-BSE), per-k NTOs, reciprocal/Mulliken marginals, optical spectra $\varepsilon_2(\omega)$, and unit conventions |
-| **3. CLI Reference** | [cli-reference.md](cli-reference.md) | Complete flags, defaults, and outputs for all 8 ExciView commands |
+| **3. CLI Reference** | [cli-reference.md](cli-reference.md) | Defaults and outputs for 11 subcommands and 8 entry points |
 | **4. FHI-aims & LibBSE Workflow** | [periodic-bse-workflow.md](periodic-bse-workflow.md) | End-to-end periodic BSE run directory preparation, spectra, reports, Mulliken, average cubes, and conditional density |
 | **5. Natural Transition Orbitals** | [nto.md](nto.md) | Per-k SVD weights, tie groups, coherent marginals, and pair densities (`exciview-nto`) |
 | **6. ABACUS Workflows (Experimental)** | [abacus.md](abacus.md) | LibRPA staging, native LR-TDDFT / internal BSE shards, Bloch cubes, and direct NAO evaluation (Route 2) |

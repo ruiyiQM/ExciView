@@ -24,6 +24,13 @@
 
 ### Changed
 
+- Run every analysis on Python and NumPy alone. The optional SciPy extra
+  provides the sparse ELSI reader. Average-density grid geometry now uses
+  CODATA 2018. The bundled cube files retain their original bytes.
+- Replace the ASE-based cube helpers (`read_cube_grid`, `safe_read_cube`,
+  `read_cube_data`, `write_cube`) with `read_cube_grid_fast` and
+  `write_bvk_cube`. The reader returns the array and a `CubeHeader`.
+
 - Default report retained mass to 0.99 and warn before overwriting an
   imported LibBSE archive.
 - Ship the DTO tutorial figures as WebP with lossless population plots.

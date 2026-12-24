@@ -5,7 +5,6 @@ import struct
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,7 +18,7 @@ from exciview.analysis.spectrum import (
 )
 from exciview.analysis.volumetric import generate_cube_inputs
 from exciview.data import Exciton, ExcitonState, KPoint
-from exciview.io.cube_tools import read_cube_grid
+from exciview.io.cube_tools import _write_density_cube, read_cube_grid_fast
 from exciview.main import main
 from exciview.report_cli import main as report_main, write_exciton_report
 from exciview.run import RunMetadata
@@ -225,11 +224,7 @@ class RunMetadataTests(unittest.TestCase):
             finally:
                 outside.unlink(missing_ok=True)
 
-    @unittest.skipUnless(find_spec("ase"), "ASE is required for average density")
     def test_validates_average_density_golden_data_and_json_output(self):
-        from ase import Atoms
-        from ase.io.cube import write_cube
-
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             write_run(directory)
@@ -242,17 +237,13 @@ class RunMetadataTests(unittest.TestCase):
             snippet = directory / "cube_snippet.in"
             generate_cube_inputs(exciton, 0.01, snippet)
 
-            atoms = Atoms("H", positions=[[0.1, 0.2, 0.3]], cell=np.diag([2.0] * 3), pbc=True)
             for index, (band, value) in enumerate(((2, 1.0), (3, 2.0)), start=1):
                 path = directory / (
                     f"cube_{index:03d}_eigenstate_density_{band:05d}_"
                     "spin_1_k_point_0001.cube"
                 )
-                with path.open("w") as file:
-                    write_cube(
-                        file, atoms, data=np.full((2, 2, 2), value),
-                        origin=(0.1, 0.2, 0.3), comment="synthetic density",
-                    )
+                _write_density_cube(path, np.full((2, 2, 2), value), np.array([0.1, 0.2, 0.3]),
+                                    np.eye(3), [1], np.array([[0.1, 0.2, 0.3]]), "synthetic")
 
             manifest = json.loads(manifest_path.read_text())
             for path in (snippet, *directory.glob("cube_*.cube")):
@@ -260,7 +251,7 @@ class RunMetadataTests(unittest.TestCase):
                 manifest["files"][path.name] = {
                     "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()
                 }
-            _, _, origin, spacing = read_cube_grid(next(directory.glob("cube_*.cube")))
+            _, header = read_cube_grid_fast(next(directory.glob("cube_*.cube")))
             manifest["average_density"] = {
                 "state_index": 0,
                 "retained_mass": 0.01,
@@ -276,8 +267,8 @@ class RunMetadataTests(unittest.TestCase):
                         "omitted_weight": 0.0,
                         "request_count": 1,
                         "shape": [2, 2, 2],
-                        "origin": origin.tolist(),
-                        "spacing": spacing.tolist(),
+                        "origin": header.origin_angstrom.tolist(),
+                        "spacing": header.voxel_vectors_angstrom.tolist(),
                         "data_sha256": hashlib.sha256(
                             np.full((2, 2, 2), value, dtype="<f8").tobytes()
                         ).hexdigest(),
