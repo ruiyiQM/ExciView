@@ -2,7 +2,7 @@
 
 from importlib import import_module
 
-__version__ = "0.6.0.dev0"
+__version__ = "0.6.0"
 
 _EXPORTS = {
     "ExcitonState": ("data", "ExcitonState"),

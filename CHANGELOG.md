@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0] - 2026-12-25
 
 ### Added
 
@@ -9,12 +9,10 @@
   `exciview average`. The interactive menu prints reusable batch commands.
 - Match FHI-aims Mulliken files by k-point and density cubes by filename.
   Snippet commands now require `--force` to replace existing files.
-
 - Analyze periodic LibBSE Full-BSE states with ABACUS orbitals. Export
   reciprocal-space reports, project Mulliken populations and compute average
   and conditional densities from complex cubes or `NaoProvider`. NTOs require
   TDA. Full-BSE amplitudes from `abacus_lr` remain inspection-only.
-
 - Analyze real-time dynamical transition orbitals with `exciview-dto`,
   including a QBACH adapter for plane-wave runs.
 - Run report, conditional, nto, dto, import, spectrum and validate through
@@ -30,7 +28,6 @@
 - Replace the ASE-based cube helpers (`read_cube_grid`, `safe_read_cube`,
   `read_cube_data`, `write_cube`) with `read_cube_grid_fast` and
   `write_bvk_cube`. The reader returns the array and a `CubeHeader`.
-
 - Default report retained mass to 0.99 and warn before overwriting an
   imported LibBSE archive.
 - Ship the DTO tutorial figures as WebP with lossless population plots.

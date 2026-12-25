@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "exciview"
-version = "0.6.0.dev0"
+version = "0.6.0"
 description = "Exciton and natural transition orbital analysis for FHI-aims, LibBSE, and ABACUS BSE/LR-TDDFT workflows"
 readme = "README.md"
 license = "BSD-3-Clause"
