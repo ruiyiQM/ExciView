@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from .load import open_orbitals
+from ._load import open_orbitals
 
 
 def add_producer_options(parser):

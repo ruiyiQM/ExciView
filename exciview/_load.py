@@ -1,9 +1,7 @@
 """State loading for FHI-aims, LibBSE and ABACUS LR."""
 
-import sys
 from collections.abc import Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Optional
 
 import numpy as np
@@ -234,12 +232,3 @@ def load_conditional_states(source, states, *, producer="auto", lr_layout=None, 
     if producer not in ("auto", _source_kind(result[0].run_metadata)):
         raise ValueError("Requested producer does not match the source.")
     return result
-
-
-# Importing a submodule binds it on its package. Preserve exciview.load(...)
-# even when another caller has already imported exciview.load directly.
-class _LoaderModule(ModuleType):
-    __call__ = staticmethod(load_conditional_state)
-
-
-sys.modules[__name__].__class__ = _LoaderModule

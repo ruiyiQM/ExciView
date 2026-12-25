@@ -122,7 +122,7 @@ def sum_average_density(
         raise ValueError("density_unit must be bohr^-3 or angstrom^-3.")
     if bundle_prefix is not None and density_unit is None:
         raise ValueError(
-            "density_unit must be explicitly set to bohr^-3 or angstrom^-3 for a bundle."
+            "density_unit must be explicitly set to bohr^-3 or angstrom^-3 for a bundle (--cube-unit)."
         )
     output_paths, outputs = _average_paths(
         exciton, output_directory, bundle_prefix, force,

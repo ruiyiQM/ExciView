@@ -43,9 +43,10 @@ For example, `exciview report run 0 scan_0.5` writes `scan_0.5.json` and
   reads `bandmlk*.out` by k-point. A quoted glob also works. For numbered
   files use `--files 'DIR/bandmlk{:04d}.out' --offset 1001`. ABACUS
   `--pbands` implies `--orbital-format abacus` and requires `--stru-out` and `--band-out`.
-- `exciview average run --source RUN --orbitals DIR --output-prefix out/avg`
-  reads FHI-aims density cubes. Use `--cube-unit bohr^-3` (default) or
-  `angstrom^-3` for their content or for ABACUS output. ABACUS input
+- `exciview average run --source RUN --orbitals DIR --cube-unit bohr^-3 --output-prefix out/avg`
+  reads FHI-aims density cubes. You must specify their content unit as
+  `bohr^-3` or `angstrom^-3`. For ABACUS, `--cube-unit` selects the output
+  density unit and defaults to `bohr^-3`. ABACUS input
   amplitudes default to `bohr^-3/2` (`--orbital-unit`). See the
   [cube and NAO commands](abacus.md#mulliken-populations-and-average-densities).
 

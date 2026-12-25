@@ -10,7 +10,7 @@ import numpy as np
 from . import __version__
 from ._constants import LIBBSE_CHANNELS, RYDBERG_TO_EV
 from .analysis.conditional import resolve_degenerate_states
-from .load import detect_source, load_conditional_state
+from ._load import detect_source, load_conditional_state
 from .analysis.reciprocal import exciton_statistics
 from .io import parse_bse_transition_dipoles
 from .results import (

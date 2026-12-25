@@ -33,6 +33,7 @@ class EntryPoints(unittest.TestCase):
 
     def test_lazy_api(self):
         result = subprocess.run([sys.executable, "-c", """
+import inspect
 import sys
 import exciview
 assert not any(name.startswith("exciview.analysis") for name in sys.modules)
@@ -41,11 +42,11 @@ assert exciview.run.RunMetadata is exciview.RunMetadata
 assert exciview.data.KPoint is exciview.KPoint
 assert exciview.io.__name__ == "exciview.io"
 assert not any(name.startswith("exciview.analysis") for name in sys.modules)
-assert callable(exciview.load)
-import exciview.load as loader
-assert loader is exciview.load and callable(loader.detect_source)
+from exciview import load
+assert inspect.isfunction(load)
+assert list(inspect.signature(load).parameters) == ["source", "state", "options"]
 assert callable(exciview.load_states)
-assert callable(exciview.load)
+assert exciview.load is load
 """], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(set(exciview.__all__), {
@@ -203,6 +204,21 @@ assert callable(exciview.load)
             shutil.copy(self.root / "bandmlk99.out", self.root / "bandmlk1.out")
             self.assertEqual(main([*args, "--force"]), 1)
             self.assertIn("Ambiguous", err.getvalue())
+
+    def test_aims_average_requires_unit_in_batch_and_menu(self):
+        source = str(ROOT / "examples/average_density/input")
+        for args, stdin in (
+            (["average", "run", "--source", source, "--orbitals", source], ""),
+            ([source], f"0\n4\n{source}\n\n0\n"),
+        ):
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [sys.executable, "-m", "exciview", *args], cwd=self.root, input=stdin,
+                    env=dict(os.environ, PYTHONPATH=str(ROOT)), capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0 if stdin else 1)
+                self.assertIn("--cube-unit", result.stderr)
+                self.assertEqual(list(self.root.iterdir()), [])
 
     def test_average_directory_and_dotted_output(self):
         example = ROOT / "examples/average_density"

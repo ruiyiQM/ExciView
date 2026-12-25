@@ -11,7 +11,7 @@ from ._constants import LIBBSE_CHANNELS, RYDBERG_TO_EV
 from .analysis import mulliken, reciprocal, volumetric
 from .cli import add_orbital_options, add_producer_options, orbital_provider, producer_options, snippet_path
 from .io.abacus_binding import stage_abacus_librpa_v0
-from .load import _source_kind, load_conditional_state
+from ._load import _source_kind, load_conditional_state
 from .results import output_path
 
 
@@ -163,8 +163,7 @@ def _populations(state, args, prefix):
 
 
 def _average(state, args, prefix):
-    options = dict(output_directory=prefix.parent, bundle_prefix=prefix,
-                   density_unit=args.density_unit, force=args.force)
+    options = dict(output_directory=prefix.parent, bundle_prefix=prefix, force=args.force)
     if args.orbital_format == "aims":
         if any((args.stru_out, args.binding_manifest, args.stru, args.grid, args.band_out,
                 args.orb, args.nao_source, args.overlaps, args.cube_unit)):
@@ -172,12 +171,14 @@ def _average(state, args, prefix):
         files = Path(args.orbitals).expanduser()
         directory = files if files.is_dir() else files.parent
         return volumetric.sum_average_density(
-            state, str(files), _snippet(args, directory, "cube_snippet.in"), **options,
+            state, str(files), _snippet(args, directory, "cube_snippet.in"),
+            density_unit=args.density_unit, **options,
         )
     if args.snippet:
         raise ValueError("ABACUS uses all active orbitals and does not accept --snippet.")
     return volumetric.sum_abacus_average_density(
-        state, orbital_provider(args), source_root=args.source_root, **options,
+        state, orbital_provider(args), source_root=args.source_root,
+        density_unit=args.density_unit or "bohr^-3", **options,
     )
 
 
@@ -209,13 +210,15 @@ def density(argv, *, prog, command):
         run.add_argument("--orbitals", required=True, help="Cube directory, pattern or NAO directory")
         add_orbital_options(run)
         run.add_argument("--cube-unit", dest="density_unit", choices=("bohr^-3", "angstrom^-3"),
-                         default="bohr^-3", help="Aims input or ABACUS output density (default bohr^-3)")
+                         help="Required for FHI-aims input. ABACUS output defaults to bohr^-3.")
         run.add_argument("--orbital-unit", dest="cube_unit", choices=("bohr^-3/2", "angstrom^-3/2"),
                          help="ABACUS input amplitude (default bohr^-3/2)")
     args = parser.parse_args(argv)
     try:
         state = _load(args)
         if args.action == "prepare":
+            if _source_kind(state.run_metadata) == "abacus-lr":
+                raise ValueError("ABACUS LR cannot use FHI-aims snippets. Use the ABACUS run options.")
             generate = mulliken.generate_mulliken_inputs if population else volumetric.generate_cube_inputs
             generate(state, args.retained_mass, snippet_path(args.output, args.force))
         else:

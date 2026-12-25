@@ -9,7 +9,7 @@ from pathlib import Path
 from . import __version__, batch
 from ._constants import LIBBSE_CHANNELS
 from .cli import add_producer_options, producer_options
-from .load import detect_source, load_conditional_state
+from ._load import detect_source, load_conditional_state
 
 
 _COMMANDS = {
@@ -88,7 +88,8 @@ def _action(opt, state, source, fmt):
             flags += _ask("--nao-source", "NAO source [auto]")
         elif fmt == "abacus":
             flags += _ask("--stru-out", "stru_out.txt path") + _ask("--binding-manifest", "Binding manifest [none]")
-        return ["average", "run", *selected, *flags, *_ask("--cube-unit", "Density unit [bohr^-3]")]
+        unit = "Input unit (bohr^-3 or angstrom^-3, required)" if fmt == "aims" else "Output unit [bohr^-3]"
+        return ["average", "run", *selected, *flags, *_ask("--cube-unit", unit)]
     if opt == "5":
         return ["inspect", *selected]
     if opt == "6":

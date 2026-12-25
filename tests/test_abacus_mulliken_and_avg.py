@@ -178,6 +178,8 @@ class AverageTests(Fixture):
             doc = json.loads((self.root/f"{kind}_state_0.json").read_text())
             self.assertEqual(doc["source_sha256"][str(amplitude.resolve())], sha256_file(amplitude))
             self.assertEqual(doc["run"]["bse_channel"], "singlet")
+            if kind == "average_density":
+                self.assertEqual(doc["density_unit"], "bohr^-3")
 
     def test_primitive_densities_and_units(self):
         for unit, scale in (("bohr^-3", 1.), ("angstrom^-3", BOHR**-3)):
