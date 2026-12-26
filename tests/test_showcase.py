@@ -80,6 +80,9 @@ class ShowcaseTests(unittest.TestCase):
             self.assertEqual(len(formulas), 6)
             self.assertNotIn("$", "".join(formulas))
             self.assertIn('data-tab="avg"', home)
+            self.assertIn('python -m pip install exciview', home)
+            self.assertNotIn('10.1021/acs.jctc.6c01133', home)
+            self.assertNotIn('arXiv:2606.08350', home)
             periodic = home.split('>Periodic BSE@GW</span>', 1)[1].split('</li>', 1)[0]
             self.assertIn('href="https://doi.org/10.1021/acs.jctc.4c01245"', periodic)
             self.assertIn('<a href="https://arxiv.org/abs/2406.11122">arXiv:2406.11122</a>', periodic)
@@ -93,6 +96,7 @@ class ShowcaseTests(unittest.TestCase):
                     self.assertIn('<aside class="tutorial-toc">', before)
                     self.assertIn('href="#prerequisites"', before)
                     self.assertIn('id="prerequisites"', article)
+                    self.assertIn('python -m pip install exciview', article)
                     self.assertIn('class="tutorial-nav"', article)
                     self.assertNotIn("EXCIVIEW_FIGURE:", page)
                     figures = re.findall(r'<figure class="tutorial-figure">(.*?)</figure>', article, re.S)

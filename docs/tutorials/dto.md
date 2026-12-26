@@ -10,11 +10,13 @@ Background: R. Zhou and Y. Kanai, *J. Chem. Phys.* **154**, 054107 (2021), [DOI 
 
 ## Prerequisites
 
-`exciview dto` (alias `exciview-dto`) uses **Python ≥ 3.9 and NumPy only** (no ASE or SciPy). Install from a checkout (or `python -m pip install git+https://github.com/ruiyiQM/ExciView.git`; PyPI is not yet live):
+`exciview dto` (alias `exciview-dto`) uses **Python ≥ 3.9 and NumPy only** (no ASE or SciPy). Install from PyPI:
 
-```sh
-python -m pip install .
+```text
+python -m pip install exciview
 ```
+
+For the bundled benzene example, check out the [ExciView repository](https://github.com/ruiyiQM/ExciView) and run the commands from its root.
 
 Part A's optional PySCF generator also requires `pyscf` and `scipy`.
 

@@ -8,11 +8,13 @@ You will run the **offline synthetic MgO example**, step through the **FHI-aims 
 
 ## Prerequisites
 
-All ExciView analyses—including cube I/O—use **Python ≥ 3.9 and NumPy only** (no ASE or SciPy). Install from a checkout (or `python -m pip install git+https://github.com/ruiyiQM/ExciView.git`; PyPI is not yet live):
+All ExciView analyses—including cube I/O—use **Python ≥ 3.9 and NumPy only** (no ASE or SciPy). Install from PyPI:
 
-```sh
-python -m pip install .
+```text
+python -m pip install exciview
 ```
+
+For the bundled MgO inputs, check out the [ExciView repository](https://github.com/ruiyiQM/ExciView) and run the examples from its root.
 
 ---
 

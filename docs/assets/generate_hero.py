@@ -1149,7 +1149,7 @@ LANDING_PAGE = r"""
         </div>
         <div class="cli-bar">
           <span class="prompt">$</span>
-          <span class="cmd-text" id="install-cmd">python -m pip install git+https://github.com/ruiyiQM/ExciView.git</span>
+          <span class="cmd-text" id="install-cmd">python -m pip install exciview</span>
           <button type="button" class="copy-btn" id="copy-install">Copy</button>
         </div>
       </div>
@@ -1326,16 +1326,6 @@ LANDING_PAGE = r"""
               <div class="ref-links">
                 <a href="https://doi.org/10.1021/acs.jctc.4c01245">DOI: 10.1021/acs.jctc.4c01245</a> &middot;
                 <a href="https://arxiv.org/abs/2406.11122">arXiv:2406.11122</a>
-              </div>
-            </div>
-          </li>
-          <li class="ref-item">
-            <span class="ref-label">Dynamical BSE</span>
-            <div class="ref-body">
-              <p>R. Zhou<sup>†</sup>, S. Liu<sup>†</sup>, J. Xu, Y. Yao, and Y. Kanai, <em>All-Electron Dynamical Bethe-Salpeter Equation for Extended Systems with Atom-Centered Orbital Basis</em>, <em>J. Chem. Theory Comput.</em> <strong>22</strong>, 12777&ndash;12788 (2026).</p>
-              <div class="ref-links">
-                <a href="https://doi.org/10.1021/acs.jctc.6c01133">DOI: 10.1021/acs.jctc.6c01133</a> &middot;
-                <a href="https://arxiv.org/abs/2606.08350">arXiv:2606.08350</a>
               </div>
             </div>
           </li>
