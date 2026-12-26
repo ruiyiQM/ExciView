@@ -80,6 +80,9 @@ class ShowcaseTests(unittest.TestCase):
             self.assertEqual(len(formulas), 6)
             self.assertNotIn("$", "".join(formulas))
             self.assertIn('data-tab="avg"', home)
+            periodic = home.split('>Periodic BSE@GW</span>', 1)[1].split('</li>', 1)[0]
+            self.assertIn('href="https://doi.org/10.1021/acs.jctc.4c01245"', periodic)
+            self.assertIn('<a href="https://arxiv.org/abs/2406.11122">arXiv:2406.11122</a>', periodic)
             for name, expected in (
                 ("dto", tuple(DTO_FIGURES)),
                 ("average-density", ("avg-density-mgo.png", "avg-density-weights.svg")),

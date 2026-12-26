@@ -1323,7 +1323,10 @@ LANDING_PAGE = r"""
             <span class="ref-label">Periodic BSE@GW</span>
             <div class="ref-body">
               <p>R. Zhou<sup>†</sup>, Y. Yao<sup>†</sup>, V. Blum, X. Ren, and Y. Kanai, <em>All-Electron BSE@GW Method with Numeric Atom-Centered Orbitals for Extended Periodic Systems</em>, <em>J. Chem. Theory Comput.</em> <strong>21</strong>, 291&ndash;306 (2025).</p>
-              <div class="ref-links"><a href="https://doi.org/10.1021/acs.jctc.4c01245">DOI: 10.1021/acs.jctc.4c01245</a></div>
+              <div class="ref-links">
+                <a href="https://doi.org/10.1021/acs.jctc.4c01245">DOI: 10.1021/acs.jctc.4c01245</a> &middot;
+                <a href="https://arxiv.org/abs/2406.11122">arXiv:2406.11122</a>
+              </div>
             </div>
           </li>
           <li class="ref-item">

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.1] - 2026-12-26
+
+- Limit the source distribution to the package and build metadata. Update
+  PyPI project links, installation instructions and absolute README links
+  for documentation, examples and images.
+- Add a GitHub Actions workflow for OIDC Trusted Publishing to PyPI on
+  release, with manual runs for TestPyPI or PyPI.
+- Link the periodic BSE@GW paper to [arXiv:2406.11122](https://arxiv.org/abs/2406.11122)
+  on the showcase page.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added
