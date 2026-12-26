@@ -1,49 +1,36 @@
 # Tutorial: Average Exciton Hole and Electron Densities
 
-When you finish a periodic Bethe–Salpeter equation (BSE) calculation in **FHI-aims** or
-**HGAQ/LibBSE**, the quickest real-space check of where the hole and electron sit inside the unit
-cell is the **average (band-averaged) density**. Unlike a coherent conditional density
-(`exciview-conditional`), it needs no fixed hole coordinate or complex Bloch orbital phases—it
-weights standard FHI-aims `eigenstate_density` `.cube` files directly by the BSE band and
-$\mathbf{k}$-point weights.
+After a periodic BSE calculation in **FHI-aims** or **HGAQ/LibBSE**, the fastest real-space check of hole and electron localization in the unit cell is the **average (band-averaged) density**. It weights per-band Kohn–Sham densities directly by the BSE weights without fixing a hole position or exporting complex Bloch phases.
 
-In this tutorial you will:
-
-1. Run the **offline synthetic MgO example** to inspect the output files and density slices.
-2. Follow the **FHI-aims / LibBSE workflow** from `cube_snippet.in` to summed `.cube` densities.
-3. Understand **TDA vs. Full-BSE weights**, **weight cutoffs**, and **`bohr^-3` / `angstrom^-3`
-   units**, then visualize the densities in **VESTA**.
+You will run the **offline synthetic MgO example**, step through the **FHI-aims / LibBSE batch workflow** (plus **ABACUS** cubes and direct NAOs), compare **TDA vs. Full-BSE weights**, and visualize both densities in **VESTA**.
 
 ---
 
 ## Prerequisites
 
-Python and NumPy suffice for all ExciView analyses, including cube I/O.
-Install from the repository root with `python -m pip install .`.
+All ExciView analyses—including cube I/O—use **Python ≥ 3.9 and NumPy only** (no ASE or SciPy). Install from a checkout (or `python -m pip install git+https://github.com/ruiyiQM/ExciView.git`; PyPI is not yet live):
+
+```sh
+python -m pip install .
+```
 
 ---
 
 ## 1. Offline warm-up (synthetic MgO)
 
-Run the bundled synthetic MgO example (a small test dataset for checking the workflow):
+Run and validate the bundled synthetic MgO fixture (not a physical MgO benchmark):
 
 ```sh
 python examples/average_density/run.py /tmp/exciview-mgo-density
-exciview-validate examples/average_density/input \
+exciview validate examples/average_density/input \
   examples/average_density/input/manifest.json --json
 ```
 
-This writes `avg_hole_state_0.cube` and `avg_elec_state_0.cube`, along with `average-density.json`
-and `average-density.npz` (density in $\mathrm{bohr}^{-3}$, with both hole and electron densities
-integrating to `1.0`).
+Outputs `avg_hole_state_0.cube`, `avg_elec_state_0.cube`, `average-density.json`, and `average-density.npz` in $\mathrm{bohr}^{-3}$, with both densities integrating to `1.0`.
 
 <!-- EXCIVIEW_FIGURE:avg-density-mgo -->
 
-Because average densities sum individual Kohn–Sham band densities
-$\lvert\psi_{n\mathbf{k}}(\mathbf{r})\rvert^2$ without inter-band interference, they show where
-holes and electrons sit inside the unit cell but omit electron–hole correlation. For the coherent
-conditional density $\rho_e(\mathbf{r}_e \mid \mathbf{r}_h)$, use
-[`exciview-conditional`](../periodic-bse-workflow.md#7-compute-a-conditional-density).
+Average densities sum $|\psi_{n\mathbf{k}}(\mathbf{r})|^2$ incoherently and omit electron–hole spatial correlation. For coherent $\rho_e(\mathbf{r}_e \mid \mathbf{r}_h)$, see [`exciview conditional`](../periodic-bse-workflow.md#7-compute-a-conditional-density).
 
 ---
 
@@ -51,71 +38,41 @@ conditional density $\rho_e(\mathbf{r}_e \mid \mathbf{r}_h)$, use
 
 ### Step 1 — Inspect weights and generate `cube_snippet.in`
 
-For a fast non-interactive check of reciprocal-space weights on the bundled rock-salt LiF Full-BSE
-run:
-
 ```sh
-exciview-report examples/conditional_density/input 0 /tmp/lif-full \
-  --bse-mode full --retained-mass 1
+exciview inspect examples/conditional_density/input --bse-mode full --state 0
+exciview report examples/conditional_density/input 0 /tmp/lif-full --bse-mode full --retained-mass 1
+exciview average prepare --source RUN_DIRECTORY --state 0 --retained-mass 0.99  # add --bse-mode full for LibBSE Full-BSE
 ```
 
-To generate FHI-aims `eigenstate_density` requests, launch the interactive CLI:
-
-```sh
-# Native FHI-aims TDA directory:
-exciview RUN_DIRECTORY
-
-# Or a LibBSE Full-BSE directory (omit --bse-mode for an imported LibBSE .npz):
-exciview examples/conditional_density/input --bse-mode full
-```
-
-Inside the menu:
-
-1. Select the **zero-based** exciton state index (e.g., `0`; for a LibBSE directory, press Enter to
-   accept default `singlet` channel and `auto` conduction band).
-2. Choose **`3`** (`[Volumetric] Generate Inputs (Avg)`).
-3. Enter the **retained weight** (`--retained-mass`, e.g., `99` to keep 99% of the total weight
-   with the fewest cubes, or `100` for all nonzero `(band, kpoint)` terms).
-
-ExciView writes `cube_snippet.in` into the **current working directory** using FHI-aims's
-**one-based** `cube kpoint` indices (with header comments recording the BSE mode and weight
-convention).
+Writes `cube_snippet.in` with 1-based FHI-aims `cube kpoint` indices and BSE-mode header metadata. *(Interactive `exciview RUN_DIRECTORY` menu `3` runs the same command.)*
 
 ### Step 2 — Export `eigenstate_density` cubes in FHI-aims
 
-Append `cube_snippet.in` to a matching FHI-aims `control.in` (identical geometry, functional,
-basis, `k_grid`, and active band window) and add one identical cube grid block to every request:
+Append `cube_snippet.in` to a matching `control.in` (same geometry, functional, basis, `k_grid`, and active bands) with one identical grid block per request:
 
 ```text
 # Place before the species blocks in control.in
 cube_content_unit bohr
 output cube eigenstate_density 40
    cube kpoint 1
-   cube origin  2.014  2.014  2.014      # grid CENTER in Å (not first corner!)
+   cube origin  2.014  2.014  2.014      # grid CENTER in Å (not first corner)
    cube edge   24  0.16783  0.00000  0.00000
    cube edge   24  0.00000  0.16783  0.00000
    cube edge   24  0.00000  0.00000  0.16783
 ```
 
-> **Critical FHI-aims convention:** `cube origin` is the **center** of the cube grid in Å (not the
-> first voxel corner), and `cube edge` vectors are in Å. Setting `cube_content_unit bohr` writes
-> densities in $\mathrm{bohr}^{-3}$. Keep grid shape, origin, and edges identical across all cubes.
+`cube origin` is the **grid center** in Å, `cube edge` is in Å, and `cube_content_unit bohr` writes $\mathrm{bohr}^{-3}$. Keep shape, origin, and edges identical across all cubes.
 
-### Step 3 — Sum cubes with `exciview`
-
-From the directory containing `cube_snippet.in`, run
+### Step 3 — Sum cubes with `exciview average run`
 
 ```sh
-exciview average run --source RUN --state 0 --orbitals CUBES --cube-unit bohr^-3
+exciview average run --source RUN_DIRECTORY --state 0 --orbitals CUBES \
+  --cube-unit bohr^-3 --output-prefix out/avg   # add --bse-mode full for LibBSE Full-BSE
 ```
 
-Match `--cube-unit` to your input (`bohr^-3` or `angstrom^-3`). For a
-Full-BSE run include `--bse-mode full`. Menu 4 accepts either a directory
-or a filename pattern with band first and k-point second.
+FHI-aims **requires** explicit `--cube-unit` (`bohr^-3` or `angstrom^-3`). ExciView validates identical grids/atoms and writes `out/avg.json`, `out/avg.npz`, `out/avg_hole_state_0.cube`, and `out/avg_elec_state_0.cube`.
 
-ExciView checks that all requested `.cube` files share the same grid and writes
-`avg_hole_state_X.cube`, `avg_elec_state_X.cube`, `average_density_state_X.json`, and
-`average_density_state_X.npz`.
+> **ABACUS orbitals:** No `cube_snippet.in` is needed. Pass `--orbital-format abacus` (complex cubes) or `--orbital-format abacus-nao` (cube-free direct NAOs); output `--cube-unit` defaults to `bohr^-3`. See [abacus.md](../abacus.md#mulliken-populations-and-average-densities).
 
 ---
 
@@ -123,20 +80,12 @@ ExciView checks that all requested `.cube` files share the same grid and writes
 
 ![Comparison of TDA and Full-BSE attachment/detachment weights and weight cutoff](../assets/avg-density-weights-light.svg)
 
-| Approximation | Normalization | Transition weight $w_{\mathbf{k}vc}$ | Band weights |
+| Mode | Normalization | Transition weight $w_{\mathbf{k}vc}$ | Band weights |
 | --- | --- | --- | --- |
-| **TDA** (FHI-aims / LibBSE) | $\lVert X \rVert^2 = 1$ | $\lvert X_{\mathbf{k}vc} \rvert^2$ | $w^{(h)}_{\mathbf{k}v} = \sum_c w_{\mathbf{k}vc}$, $w^{(e)}_{\mathbf{k}c} = \sum_v w_{\mathbf{k}vc}$ |
+| **TDA** | $\lVert X \rVert^2 = 1$ | $\lvert X_{\mathbf{k}vc} \rvert^2$ | $w^{(h)}_{\mathbf{k}v} = \sum_c w_{\mathbf{k}vc}$, $w^{(e)}_{\mathbf{k}c} = \sum_v w_{\mathbf{k}vc}$ |
 | **Full-BSE** (LibBSE) | $\lVert X \rVert^2 - \lVert Y \rVert^2 = 1$ | $\dfrac{\lvert X_{\mathbf{k}vc} \rvert^2 + \lvert Y_{\mathbf{k}vc} \rvert^2}{N_+}$, $N_+ = \lVert X \rVert^2 + \lVert Y \rVert^2$ | $w^{(h)}_{\mathbf{k}v} = \sum_c w_{\mathbf{k}vc}$, $w^{(e)}_{\mathbf{k}c} = \sum_v w_{\mathbf{k}vc}$ |
 
-**Full-BSE uses unrelaxed (no orbital-relaxation) attachment/detachment densities.** Before dividing
-by $N_+ = \lVert X \rVert^2 + \lVert Y \rVert^2$, both the valence detachment and conduction
-attachment weights sum to $N_+$. Unlike the spatial integral of a coherent Full-BSE conditional
-density—where $Y$ mixes valence and conduction sectors—this definition keeps holes on valence bands
-and electrons on conduction bands. (In TDA, $Y = 0$ and both definitions coincide.)
-
-**Weight cutoff and renormalization.** Sorting weights in descending order and keeping the smallest
-subset $\mathcal{S}_h$ reaching your chosen cutoff (e.g., 99%) avoids exporting dozens of negligible
-cubes:
+Full-BSE averages use **unrelaxed D2 attachment/detachment weights**, keeping holes on valence bands and electrons on conduction bands (coinciding with TDA when $Y = 0$). Keeping the smallest sorted subset $\mathcal{S}_h$ reaching `--retained-mass` avoids exporting negligible cubes:
 
 $$
 \bar{\rho}_{h}(\mathbf{r}) = \frac{1}{W_h^{\mathrm{ret}}} \sum_{(\mathbf{k},v) \in \mathcal{S}_h} w^{(h)}_{\mathbf{k}v}\,\rho_{v\mathbf{k}}(\mathbf{r}),
@@ -144,42 +93,31 @@ $$
 W_h^{\mathrm{ret}} + W_h^{\mathrm{omit}} = 1.
 $$
 
-ExciView divides by $W^{\mathrm{ret}}$ and records the retained and omitted weights in the JSON
-summary. For degenerate multiplets (e.g., LiF $T_{1u}$), inspect all degenerate states with
-`exciview-report` before interpreting a single component.
+ExciView divides by $W^{\mathrm{ret}}$ and records retained/omitted weights in JSON. For degenerate multiplets (e.g., LiF $T_{1u}$), inspect all partners via `exciview inspect` before interpreting one state.
 
 ---
 
 ## 4. Units (`bohr^-3` vs. `angstrom^-3`) and VESTA visualization
 
-Gaussian `.cube` headers store coordinates in bohr but leave volumetric density units unspecified
-($1\ \mathrm{bohr}^{-3} \approx 6.7483\ \mathrm{Å}^{-3}$). Declaring `bohr^-3` or `angstrom^-3`
-preserves your exact unit in the output `.cube` files and validates `integrals.{hole,electron}`
-($\approx 1.0$).
+Cube headers store coordinates in bohr but omit density units ($1\ \mathrm{bohr}^{-3} \approx 6.7483\ \mathrm{Å}^{-3}$). Declaring `--cube-unit` preserves exact units and checks `integrals.{hole,electron}` $\approx 1.0$.
 
-1. **Open the hole density:** *File → Open* `avg_hole_state_0.cube` (try `/tmp/exciview-mgo-density/`
-   first).
-2. **Overlay the electron density:** Go to *Edit → Edit Data → Phase*, click **Import...**, and add
-   `avg_elec_state_0.cube` as a second **Phase** (optionally hide duplicate atoms under *Objects →
-   Phases*; do not use *Volumetric Data → Add*, which merges both densities into one surface).
-3. **Configure isosurfaces:** Under *Properties → Isosurfaces*, select each Phase in turn, enable
-   **Positive** only, and assign distinct colors (e.g., cobalt/teal for hole, amber/orange for
-   electron). Start at **`0.005 bohr⁻³`** (`0.002`–`0.01 bohr⁻³`; multiply by $\sim 6.75$ for
-   `angstrom^-3`, i.e., `0.015`–`0.07 Å⁻³`).
-4. **Periodic view:** Use *Boundary...* to show a $2\times 2\times 2$ supercell when lobes straddle
-   the cell boundary.
+1. **Hole:** *File → Open* `avg_hole_state_0.cube`.
+2. **Electron overlay:** *Edit → Edit Data → Phase* → **Import...** `avg_elec_state_0.cube` as a second **Phase** (hide duplicate atoms under *Objects → Phases*; avoid *Volumetric Data → Add*).
+3. **Isosurfaces:** Under *Properties → Isosurfaces*, enable **Positive** only per Phase with contrasting colors (start at **`0.005 bohr⁻³`**, or `0.015`–`0.07 Å⁻³` for `angstrom^-3`).
+4. **Supercell:** Use *Boundary...* ($2\times 2\times 2$) when lobes cross cell faces.
 
 ---
 
 ## 5. Common pitfalls
 
-| Error or symptom | Cause | Fix |
-| --- | --- | --- |
-| `Missing cube for band B, k-point K` | Format placeholders swapped or missing cube | Put `{:05d}` (band) **first** and `{:04d}` (1-based k-point) **second**. |
-| `Ambiguous cube mapping` | Glob matched multiple runs in one folder | Tighten directory/prefix or separate old cubes. |
-| `grid/atoms differ` | Cubes exported on mismatched grids | Re-export all cubes with one identical grid block. |
-| `integrals.hole` is `~6.75` or `~0.148` | Declared `bohr^-3` for `angstrom^-3` (or vice versa) | Match `cube_content_unit` in `control.in` and re-run menu `4`. |
-| `Cube requests do not map to the active BSE space` | Stale `cube_snippet.in` from another state/window | Re-run menu `3` on the current state. |
+| Symptom | Fix |
+| --- | --- |
+| `density_unit must be explicitly set` | Pass `--cube-unit bohr^-3` or `--cube-unit angstrom^-3` (required for FHI-aims). |
+| `Missing cube for band B, k-point K` | Export matching 1-based `(band, k)` cubes; put band first and k-point second. |
+| `Ambiguous cube mapping` | Keep one run per directory or tighten the glob. |
+| `grid/atoms differ` | Re-export all cubes with one identical grid block. |
+| `integrals.hole` is `~6.75` or `~0.148` | Match `--cube-unit` to `cube_content_unit` and re-run `exciview average run`. |
+| `Cube requests do not map to the active BSE space` | Re-run `exciview average prepare` on the current state. |
 
 ---
 
