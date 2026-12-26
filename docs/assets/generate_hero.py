@@ -511,7 +511,7 @@ PAGE_HEADER = Template("""<!DOCTYPE html>
   <link rel="icon" type="image/svg+xml" href="${prefix}assets/v2/exciview-emblem.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
   <script>
     (function () {
       var saved = null;
@@ -1176,7 +1176,7 @@ LANDING_PAGE = r"""
         <div class="kicker" style="margin-bottom:0.4rem">01 / DATA FLOW</div>
         <h2 class="section-title">Unified Pipeline for Excited-State Analysis</h2>
         <p class="section-note">
-          ExciView runs all core analyses in 100% pure Python with NumPy. Use <code>exciview stage</code> to prepare ABACUS LibRPA exports and <code>exciview inspect</code> to check the states and k-mesh of a completed run.
+          ExciView runs all core analyses in Python with NumPy. Use <code>exciview stage</code> to prepare ABACUS LibRPA exports and <code>exciview inspect</code> to check the states and k-mesh of a completed run.
         </p>
       </div>
       <div class="frame-box">
