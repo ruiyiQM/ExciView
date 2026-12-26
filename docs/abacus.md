@@ -60,11 +60,11 @@ Set `out_proj_band 1` during SCF for `pbands1.xml`. In Route 1 `get_wf`, set **`
 
 ```sh
 exciview mulliken run --source run --bse-mode full --pbands OUT.scf/pbands1.xml \
-  --stru-out OUT.scf/stru_out --band-out analysis/band_out --output-prefix out/mlk
+  --stru-out solver/stru_out --band-out analysis/band_out --output-prefix out/mlk
 exciview average run --source run --bse-mode full --orbital-format abacus \
-  --orbitals OUT.get_wf --stru-out OUT.scf/stru_out --output-prefix out/cube/avg
+  --orbitals OUT.get_wf --stru-out solver/stru_out --output-prefix out/cube/avg
 exciview average run --source run --bse-mode full --orbital-format abacus-nao \
-  --orbitals solver --stru STRU --grid 54 54 54 --output-prefix out/nao/avg
+  --orbitals solver --stru scf/STRU --grid 54 54 54 --output-prefix out/nao/avg
 ```
 
 Use separate output directories for cube vs. NAO averages of the same state (`avg_{hole,elec}_state_<S>.cube` write beside `<prefix>`). ABACUS `average run` defaults output `--cube-unit` to `bohr^-3` (input cubes are fixed at `bohr^-3/2`; omit `--orbital-unit` for `abacus-nao`). Interactive `exciview run --bse-mode full --orbital-format abacus` (or `abacus-nao`) offers menu `2`, `4`, and `5`.

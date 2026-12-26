@@ -1176,7 +1176,7 @@ LANDING_PAGE = r"""
         <div class="kicker" style="margin-bottom:0.4rem">01 / DATA FLOW</div>
         <h2 class="section-title">Unified Pipeline for Excited-State Analysis</h2>
         <p class="section-note">
-          ExciView connects frequency-domain BSE/LR-TDDFT and real-time TDDFT codes to a single fail-closed NumPy core and open JSON/NPZ schema.
+          ExciView runs all core analyses in 100% pure Python with NumPy. Use <code>exciview stage</code> to prepare ABACUS LibRPA exports and <code>exciview inspect</code> to check the states and k-mesh of a completed run.
         </p>
       </div>
       <div class="frame-box">
@@ -1194,32 +1194,32 @@ LANDING_PAGE = r"""
         <div class="module">
           <div class="module-eq">&rho;<sub>e</sub>(r<sub>e</sub> | r<sub>h</sub>) &middot; 3D FFT &middot; TDA &amp; Full-BSE</div>
           <h3>Conditional Exciton Density</h3>
-          <p>Coherent fixed-hole or fixed-electron 3D densities exported to <code>.npz</code> and Gaussian <code>.cube</code> via <code>exciview-conditional</code> and <code>exciview-import-libbse</code>.</p>
+          <p>Fix the hole or electron with <code>exciview conditional</code> and export the coherent 3D density as <code>.npz</code> and Gaussian <code>.cube</code> files.</p>
         </div>
         <div class="module">
           <div class="module-eq">T<sub>k</sub> = U &Sigma; V&dagger; &middot; &lambda; = &sigma;&sup2;</div>
           <h3>Natural Transition Orbitals (NTOs)</h3>
-          <p>Canonical per-k transition SVD, participation ratios, tied-subspace tracking, coherent marginals, and real-space NTO hole/electron densities via <code>exciview-nto</code>.</p>
+          <p>Use <code>exciview nto</code> on TDA states to compute per-k singular values, participation ratios, coherent marginals and real-space pair densities.</p>
         </div>
         <div class="module">
           <div class="module-eq">X = L&dagger;D = U diag(sin &theta;) V&dagger; &middot; w<sub>p</sub> = sin&sup2;&theta;<sub>p</sub></div>
           <h3>Dynamical Transition Orbitals (DTOs)</h3>
-          <p>Resolve principal angles by residual SVD from occupied-orbital NPZ trajectories. Use <code>exciview-dto</code> for read-only import of plane-wave QBACH logs and cubes.</p>
+          <p>Resolve principal angles by residual SVD from occupied-orbital NPZ trajectories. Use <code>exciview dto</code> for read-only import of plane-wave QBACH logs and cubes.</p>
         </div>
         <div class="module">
           <div class="module-eq">w(k,v,c) = (|X|&sup2; + |Y|&sup2;) / N<sub>+</sub></div>
           <h3>Average Hole &amp; Electron Densities</h3>
-          <p>Sum incoherent band densities into <code>.cube</code> files normalized by retained mass. Use FHI-aims or LibBSE TDA weights, or unrelaxed LibBSE Full-BSE attachment and detachment weights introduced in v0.5.0.</p>
+          <p>Use <code>exciview average</code> to sum band densities from FHI-aims cubes, ABACUS cubes or direct NAOs with TDA or unrelaxed LibBSE Full-BSE weights.</p>
         </div>
         <div class="module">
           <div class="module-eq">w(k, v, c) &middot; Mulliken Projections</div>
           <h3>Reciprocal Weights &amp; Mulliken Projections</h3>
-          <p>Brillouin-zone and band marginals, dominant electron&ndash;hole transitions, and JSON/NPZ bundles via <code>exciview-report</code>, plus retained-mass atomic projections via interactive <code>exciview</code>.</p>
+          <p>Export k-point weights and dominant transitions with <code>exciview report</code>. Resolve atomic and orbital contributions with <code>exciview mulliken</code>.</p>
         </div>
         <div class="module">
           <div class="module-eq">&epsilon;&#8322;(&omega;) &middot; Lorentzian / Gaussian</div>
           <h3>Optical Absorption Spectra</h3>
-          <p>Generate absorption spectra from ELSI transition dipoles with <code>exciview-spectrum</code>. Choose Lorentzian or Gaussian broadening and export the spectrum as CSV.</p>
+          <p>Generate absorption spectra from ELSI transition dipoles with <code>exciview spectrum</code>. Choose Lorentzian or Gaussian broadening and export the spectrum as CSV.</p>
         </div>
       </div>
     </section>
@@ -1235,44 +1235,47 @@ LANDING_PAGE = r"""
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="nto">Natural Transition Orbitals</button>
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="elsi">FHI-aims ELSI</button>
           <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="dto">DTO (Real-Time / QBACH)</button>
-          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="avg">Average Density (MgO / LiF)</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="avg">Average Density (MgO)</button>
         </div>
         <div class="tab-panel active" role="tabpanel" data-panel="cond">
 <pre class="code-block"><span class="cm"># Run offline rock-salt LiF Full-BSE conditional density from a source checkout</span>
-<span class="kw">exciview-conditional</span> run \
+<span class="kw">exciview inspect</span> examples/conditional_density/input <span class="fl">--bse-mode</span> full
+<span class="kw">exciview conditional</span> run \
   <span class="fl">--source</span> examples/conditional_density/input \
   <span class="fl">--orbitals</span> examples/conditional_density/input/aims_export \
   <span class="fl">--states</span> <span class="val">0 1 2</span> <span class="fl">--fix</span> hole <span class="fl">--atom</span> <span class="val">2</span> <span class="fl">--offset</span> <span class="val">0.25 0 0</span> \
-  <span class="fl">--spin</span> singlet <span class="fl">--bse-mode</span> full <span class="fl">--v-start</span> <span class="val">4</span> <span class="fl">--c-start</span> <span class="val">7</span> \
-  <span class="fl">--output-prefix</span> /tmp/lif-conditional <span class="fl">--write-cube</span> <span class="fl">--crop-cells</span> <span class="val">2 2 2</span></pre>
+  <span class="fl">--bse-mode</span> full \
+  <span class="fl">--output-prefix</span> out/lif-density <span class="fl">--write-cube</span> <span class="fl">--crop-cells</span> <span class="val">2 2 2</span></pre>
         </div>
         <div class="tab-panel" role="tabpanel" data-panel="nto">
-<pre class="code-block"><span class="cm"># Per-k NTO singular values, participation ratios, and NTO pair densities</span>
-<span class="kw">exciview-nto</span> run <span class="fl">--source</span> RUN <span class="fl">--state</span> <span class="val">1</span> <span class="fl">--output-prefix</span> out/s1
-<span class="kw">exciview-nto</span> run <span class="fl">--source</span> RUN <span class="fl">--state</span> <span class="val">1</span> <span class="fl">--orbitals</span> CUBES <span class="fl">--pair</span> <span class="val">0 0</span> <span class="fl">--output-prefix</span> out/nto</pre>
+<pre class="code-block"><span class="cm"># TDA weights from the bundled LiF run</span>
+<span class="kw">exciview nto</span> run <span class="fl">--source</span> examples/conditional_density/input <span class="fl">--state</span> <span class="val">0</span> <span class="fl">--output-prefix</span> out/s0
+
+<span class="cm"># For pair densities, set RUN and CUBES to a native-gauge TDA run and its normalized cubes.</span>
+<span class="kw">exciview nto</span> run <span class="fl">--source</span> "$RUN" <span class="fl">--state</span> <span class="val">0</span> <span class="fl">--orbitals</span> "$CUBES" <span class="fl">--pair</span> <span class="val">0 0</span> <span class="fl">--output-prefix</span> out/nto</pre>
         </div>
         <div class="tab-panel" role="tabpanel" data-panel="elsi">
 <pre class="code-block"><span class="cm"># Reciprocal-space report and broadened optical absorption spectrum</span>
-<span class="kw">exciview-report</span> aims_run 0 out/state-0 <span class="fl">--retained-mass</span> <span class="val">0.99</span>
-<span class="kw">exciview-spectrum</span> aims_run out/spectrum.csv \
+<span class="kw">exciview report</span> aims_run 0 out/state-0 <span class="fl">--retained-mass</span> <span class="val">0.99</span>
+<span class="kw">exciview spectrum</span> aims_run out/spectrum.csv \
   <span class="fl">--broadening</span> lorentzian <span class="fl">--width</span> <span class="val">0.20</span> \
   <span class="fl">--energy-min</span> <span class="val">0</span> <span class="fl">--energy-max</span> <span class="val">10</span> <span class="fl">--step</span> <span class="val">0.01</span> <span class="fl">--axis</span> x</pre>
         </div>
         <div class="tab-panel" role="tabpanel" data-panel="dto">
 <pre class="code-block"><span class="cm"># Track modes across selected frames of an occupied-orbital trajectory</span>
-<span class="kw">exciview-dto</span> run <span class="fl">--source</span> <span class="val">proton.npz</span> \
+<span class="kw">exciview dto</span> run <span class="fl">--source</span> <span class="val">build/benzene/proton.npz</span> \
   <span class="fl">--frames</span> <span class="val">0 20 40</span> <span class="fl">--track-modes</span> <span class="fl">--output-prefix</span> <span class="val">out/selected</span>
 
 <span class="cm"># Import QBACH stdout and convert modulus cubes to bohr^-3 densities</span>
-<span class="kw">exciview-dto</span> import-qbach <span class="fl">--log</span> <span class="val">qbach.out</span> <span class="fl">--cubes-dir</span> <span class="val">cubes</span> \
+<span class="kw">exciview dto</span> import-qbach <span class="fl">--log</span> <span class="val">stage2b.out</span> <span class="fl">--cubes-dir</span> <span class="val">cubes</span> \
   <span class="fl">--write-density-cubes</span> <span class="fl">--output-prefix</span> <span class="val">out/qbach</span></pre>
         </div>
         <div class="tab-panel" role="tabpanel" data-panel="avg">
-<pre class="code-block"><span class="cm"># Offline synthetic MgO average hole &amp; electron densities</span>
-<span class="kw">python</span> examples/average_density/run.py <span class="val">/tmp/exciview-mgo-density</span>
-
-<span class="cm"># Interactive FHI-aims / LibBSE Full-BSE cube_snippet.in and cube summation</span>
-<span class="kw">exciview</span> examples/conditional_density/input <span class="fl">--bse-mode</span> <span class="val">full</span></pre>
+<pre class="code-block"><span class="cm"># Prepare FHI-aims requests for MgO. The checkout includes synthetic cubes.</span>
+<span class="kw">exciview average</span> prepare <span class="fl">--source</span> examples/average_density/input <span class="fl">--state</span> <span class="val">0</span>
+<span class="kw">exciview average</span> run <span class="fl">--source</span> examples/average_density/input \
+  <span class="fl">--orbitals</span> examples/average_density/input <span class="fl">--cube-unit</span> <span class="val">bohr^-3</span> \
+  <span class="fl">--output-prefix</span> out/average-density</pre>
         </div>
       </div>
     </section>
@@ -1290,7 +1293,7 @@ LANDING_PAGE = r"""
         </div>
         <div class="module">
           <h3>Average Exciton Hole &amp; Electron Densities</h3>
-          <p>Start with offline MgO, then export FHI-aims <code>eigenstate_density</code> cubes for FHI-aims or LibBSE. Compare TDA and v0.5.0 Full-BSE unrelaxed weights and set up VESTA for bohr⁻³ or Å⁻³.</p>
+          <p>Start with offline MgO, then export FHI-aims <code>eigenstate_density</code> cubes for FHI-aims or LibBSE. Compare TDA and Full-BSE unrelaxed weights and set up VESTA for bohr⁻³ or Å⁻³.</p>
           <a class="btn btn-ghost" href="tutorials/average-density.html">Read the average-density tutorial &rarr;</a>
         </div>
       </div>
@@ -1303,7 +1306,7 @@ LANDING_PAGE = r"""
       </div>
       <div>
         <p class="method-prose">
-          ExciView operates directly on converged periodic Bethe&ndash;Salpeter equation and LR-TDDFT two-particle amplitudes&mdash;both Tamm&ndash;Dancoff eigenvectors <em>A<sup>S</sup><sub>vc<strong>k</strong></sub></em> and Full-BSE resonant/antiresonant pairs (<em>X, Y</em>)&mdash;without re-solving the electronic structure. Fixing the hole (or electron) coordinate on a periodic lattice reconstructs the coherent real-space conditional density &rho;<sub>e</sub>(<strong>r</strong><sub>e</sub> | <strong>r</strong><sub>h</sub>) via 3D FFT while preserving Bloch phase coherence across bands and <strong>k</strong>-points; per-<strong>k</strong> singular value decomposition of the transition matrix yields compact natural transition orbital pairs alongside Mulliken and Brillouin-zone decompositions. For real-time TDDFT, <code>exciview-dto</code> projects the evolving occupied orbitals out of the reference space. The singular values of this orthogonal residual give the sines of the principal angles, preserving weak excitations.
+          ExciView operates directly on converged periodic Bethe&ndash;Salpeter equation and LR-TDDFT two-particle amplitudes&mdash;both Tamm&ndash;Dancoff eigenvectors <em>A<sup>S</sup><sub>vc<strong>k</strong></sub></em> and Full-BSE resonant/antiresonant pairs (<em>X, Y</em>)&mdash;without re-solving the electronic structure. Fixing the hole (or electron) coordinate on a periodic lattice reconstructs the coherent real-space conditional density &rho;<sub>e</sub>(<strong>r</strong><sub>e</sub> | <strong>r</strong><sub>h</sub>) via 3D FFT while preserving Bloch phase coherence across bands and <strong>k</strong>-points. For TDA states, per-<strong>k</strong> singular value decomposition of the transition matrix yields compact natural transition orbital pairs alongside Mulliken and Brillouin-zone decompositions. For real-time TDDFT, <code>exciview dto</code> projects the evolving occupied orbitals out of the reference space. The singular values of this orthogonal residual give the sines of the principal angles, preserving weak excitations.
         </p>
         <ul class="ref-list">
           <li class="ref-item">
